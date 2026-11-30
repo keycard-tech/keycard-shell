@@ -85,7 +85,8 @@ static void mock_activate(void) {
 
 #define smartcard_activate(...) mock_activate()
 
-static int mock_pin(uint8_t *pin) {
+static int mock_pin(uint8_t *pin, uint8_t retries) {
+    assert(retries == 2);
     pin_reads++;
     memset(pin, '0', KEYCARD_PIN_LEN);
     if (mode == USB_DURING_PIN) usb = 1;
@@ -93,11 +94,11 @@ static int mock_pin(uint8_t *pin) {
     return mode != PIN_CANCEL;
 }
 
-#define ui_read_pin(pin, ...) mock_pin(pin)
+#define ui_read_pin(pin, retries, ...) mock_pin(pin, retries)
 
 static app_err_t rg_research_sign(
     keycard_t *kc,
-    bool (*reader)(uint8_t *),
+    bool (*reader)(uint8_t *, uint8_t),
     uint8_t signatures[3][64]) {
 
     uint8_t pin[KEYCARD_PIN_LEN] = {0};
@@ -110,7 +111,7 @@ static app_err_t rg_research_sign(
 
     if (mode == PIN_UNAVAILABLE) usb = 1;
 
-    if (!reader(pin) || mode == SIGN_FAIL)
+    if (!reader(pin, 2) || mode == SIGN_FAIL)
         return ERR_CRYPTO;
 
     memset(signatures, 1, 3 * 64);

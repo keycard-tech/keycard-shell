@@ -157,7 +157,7 @@ app_err_t rg_research_sign(
    * Exclude interactive PIN collection from timings.
    */
   uint32_t pin_wait_start = rg_clock();
-  bool pin_read = read_pin(pin_copy);
+  bool pin_read = read_pin(pin_copy, status.pin_retries);
   auth_start += rg_clock() - pin_wait_start;
 
   err = ERR_CANCEL;

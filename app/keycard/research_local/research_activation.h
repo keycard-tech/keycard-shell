@@ -5,7 +5,7 @@
 #include "research_timing.h"
 
 typedef bool (*rg_pin_reader_t)(
-    uint8_t pin[KEYCARD_PIN_LEN]);
+    uint8_t pin[KEYCARD_PIN_LEN], uint8_t retries);
 
 /*
  * Local hardware research only.

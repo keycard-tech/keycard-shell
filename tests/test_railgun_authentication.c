@@ -40,6 +40,7 @@ enum scenario {
   WRONG_PIN,
   SIGN_FAILURE,
   DUPLICATE_R,
+  TWO_RETRIES,
   SUCCESS
 };
 
@@ -98,7 +99,9 @@ app_err_t keycard_railgun_reference_candidate(
   return ERR_OK;
 }
 
-static bool read_pin(uint8_t *pin) {
+static bool read_pin(uint8_t *pin, uint8_t retries) {
+  TEST_ASSERT_EQUAL_UINT8(
+      mode == TWO_RETRIES ? 2 : 3, retries);
   prompts++;
 
   TEST_ASSERT_EQUAL_UINT(1, prompts);
@@ -181,7 +184,8 @@ static void run_case(enum scenario scenario) {
     uint8_t plain[32];
 
     size_t len = sc_card_status_plain(
-        plain, mode == LOW_RETRIES ? 1 : 3, 16);
+        plain, mode == LOW_RETRIES ? 1 :
+               mode == TWO_RETRIES ? 2 : 3, 16);
 
     len = v2_card_reply(&card, plain, len, reply);
 
@@ -243,7 +247,7 @@ static void run_case(enum scenario scenario) {
         expected_pin, apdu + 5, expected_pin_len);
   }
 
-  if (mode == SUCCESS) {
+  if (mode == SUCCESS || mode == TWO_RETRIES) {
     TEST_ASSERT_EQUAL_INT(ERR_OK, rc);
     TEST_ASSERT_EQUAL_UINT(3, samples);
 
@@ -301,6 +305,10 @@ static void test_duplicate_commitment(void) {
   run_case(DUPLICATE_R);
 }
 
+static void test_two_retries(void) {
+  run_case(TWO_RETRIES);
+}
+
 static void test_success(void) {
   run_case(SUCCESS);
 }
@@ -318,6 +326,7 @@ int main(void) {
   RUN_TEST(test_wrong_pin);
   RUN_TEST(test_sign_failure);
   RUN_TEST(test_duplicate_commitment);
+  RUN_TEST(test_two_retries);
   RUN_TEST(test_success);
 
   return UNITY_END();

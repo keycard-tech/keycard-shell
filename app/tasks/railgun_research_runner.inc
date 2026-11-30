@@ -13,9 +13,9 @@ static bool rg_wallet_eligible(void) {
 }
 
 static bool rg_read_research_pin(
-    uint8_t pin[KEYCARD_PIN_LEN]) {
+    uint8_t pin[KEYCARD_PIN_LEN], uint8_t retries) {
   return rg_card_available() &&
-         ui_read_pin(pin, 3, 1) == CORE_EVT_UI_OK &&
+         ui_read_pin(pin, retries, 1) == CORE_EVT_UI_OK &&
          rg_card_available();
 }
 
