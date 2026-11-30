@@ -421,7 +421,7 @@ message(STATUS "Linker script: ${LINKER_SCRIPT}")
 # Explicitly enabled local hardware research.
 # Never enabled for normal wallet firmware.
 option(RAILGUN_RESEARCH_TEST
-       "Enable RAILGUN research signing in Extras" OFF)
+       "Enable RAILGUN research signing in Extras" ON)
 
 set(RAILGUN_RESEARCH_BINDING_DIR ""
     CACHE PATH "Directory containing private research bindings")
