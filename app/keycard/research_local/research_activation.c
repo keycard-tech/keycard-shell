@@ -1,7 +1,7 @@
 #include <string.h>
 
 #include "research_activation.h"
-#include "research_binding.h"
+#include "research_hybrid_binding.h"
 
 #include "keycard/application_info.h"
 #include "keycard/keycard_cmdset.h"
@@ -57,7 +57,7 @@ app_err_t rg_research_sign(
 
   /* Exact research identity applet, no fallback AID. */
   err = RG_TIME_RET(RG_A_IDENTITY, keycard_cmd_select(
-      kc, rg_identity_aid, sizeof(rg_identity_aid)));
+      kc, rg_hybrid_identity_aid, sizeof(rg_hybrid_identity_aid)));
 
   if (err != ERR_OK)
     goto done;
@@ -65,15 +65,15 @@ app_err_t rg_research_sign(
   err = ERR_MISMATCH;
 
   if (!successful_reply(kc) ||
-      APDU_RESP_LEN(&kc->apdu) != sizeof(rg_pinned_cert) ||
+      APDU_RESP_LEN(&kc->apdu) != sizeof(rg_hybrid_pinned_cert) ||
       memcmp(APDU_RESP(&kc->apdu),
-             rg_pinned_cert,
-             sizeof(rg_pinned_cert)) != 0)
+             rg_hybrid_pinned_cert,
+             sizeof(rg_hybrid_pinned_cert)) != 0)
     goto done;
 
   /* Select only the dedicated research signer. */
   err = RG_TIME_RET(RG_A_SIGNER, keycard_cmd_select(
-      kc, rg_signer_aid, sizeof(rg_signer_aid)));
+      kc, rg_hybrid_signer_aid, sizeof(rg_hybrid_signer_aid)));
 
   if (err != ERR_OK)
     goto done;
@@ -106,8 +106,8 @@ app_err_t rg_research_sign(
   err = ERR_MISMATCH;
 
   if (memcmp(info.v4.cert_data,
-             rg_pinned_cert,
-             sizeof(rg_pinned_cert)) != 0)
+             rg_hybrid_pinned_cert,
+             sizeof(rg_hybrid_pinned_cert)) != 0)
     goto done;
 
   /*
@@ -181,8 +181,8 @@ app_err_t rg_research_sign(
     err = RG_TIME_RET(
         RG_S_TOTAL,
         keycard_railgun_reference_candidate(
-            kc, rg_expected_a,
-            rg_test_message, signatures[i]));
+            kc, rg_hybrid_expected_a,
+            rg_hybrid_message, signatures[i]));
 
     if (err != ERR_OK)
       goto done;

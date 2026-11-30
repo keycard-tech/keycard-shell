@@ -76,7 +76,6 @@ static void rg_append_ticks(
 
 static void rg_finish(
     app_err_t err,
-    uint32_t stack_free,
     unsigned sample,
     const uint8_t signature[64]) {
 
@@ -93,7 +92,9 @@ static void rg_finish(
     .ok = true
   };
 
-  rg_put(&w, "{\"v\":3,\"build\":\"");
+  rg_put(&w, "{\"v\":4,\"mode\":\"");
+  rg_put(&w, "hybrid");
+  rg_put(&w, "\",\"build\":\"");
   rg_put(&w, RAILGUN_RESEARCH_BUILD_ID);
   rg_put(&w, "\",\"rc\":");
   rg_put_u32(&w, (uint32_t)err);
@@ -103,9 +104,6 @@ static void rg_finish(
 
   rg_put(&w, ",\"hz\":");
   rg_put_u32(&w, configTICK_RATE_HZ);
-
-  rg_put(&w, ",\"stack\":");
-  rg_put_u32(&w, stack_free);
 
   rg_put(&w, ",\"auth\":[");
   rg_append_ticks(
@@ -142,8 +140,7 @@ static void rg_finish(
       "Scan evidence before continuing");
 }
 
-void core_task_entry(void* pvParameters) {
-  (void)pvParameters;
+static void rg_run_railgun(void) {
 
   uint8_t pin[KEYCARD_PIN_LEN] = {0};
   uint8_t signatures[RG_SAMPLE_COUNT][64] = {{0}};
@@ -152,11 +149,18 @@ void core_task_entry(void* pvParameters) {
     goto shutdown;
 
   if (ui_prompt(
-          "RAILGUN Research",
-          "Sign public test message three times?",
+          LSTR(MENU_RAILGUN),
+          "Sign public test message three times? Shell will shut down afterward.",
           UI_INFO_CANCELLABLE) != CORE_EVT_UI_OK)
-    goto shutdown;
+    return;
 
+  /* Leave normal wallet operation before selecting
+   * the dedicated research applets. */
+  g_core.ready = false;
+  if (usb_connected())
+    goto shutdown;
+  securechannel_close(&g_core.keycard.ch);
+  smartcard_deactivate(&g_core.keycard.sc);
   keycard_init(&g_core.keycard);
   smartcard_activate(&g_core.keycard.sc);
 
@@ -176,13 +180,9 @@ void core_task_entry(void* pvParameters) {
   securechannel_close(&g_core.keycard.ch);
   smartcard_deactivate(&g_core.keycard.sc);
 
-  uint32_t stack_free = (uint32_t)(
-      uxTaskGetStackHighWaterMark(NULL) *
-      sizeof(StackType_t));
-
   if (err == ERR_OK) {
     for (unsigned i = 0; i < RG_SAMPLE_COUNT; ++i)
-      rg_finish(err, stack_free, i, signatures[i]);
+      rg_finish(err, i, signatures[i]);
   } else {
     unsigned failed_sample = 0;
 
@@ -191,7 +191,7 @@ void core_task_entry(void* pvParameters) {
         failed_sample = i;
     }
 
-    rg_finish(err, stack_free, failed_sample,
+    rg_finish(err, failed_sample,
               signatures[failed_sample]);
   }
 

@@ -351,6 +351,10 @@ const char *const i18n_english_strings[] = {
     "Signature time",
     "Sign OpenPGP message",
     "GapPGP",
+
+#if defined(RAILGUN_RESEARCH_TEST) && !defined(BITCOIN_ONLY)
+    "RAILGUN",
+#endif
     "Call ",
     "To: ",
     "Value: ",

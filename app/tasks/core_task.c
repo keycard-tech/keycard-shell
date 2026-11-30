@@ -9,6 +9,10 @@
 #include "usb/usb.h"
 #include "crypto/util.h"
 
+#if defined(RAILGUN_RESEARCH_TEST) && !defined(BITCOIN_ONLY)
+#include "railgun_research_test.inc"
+#endif
+
 static inline void core_action_run(i18n_str_id_t menu) {
   switch(menu) {
   // Top Level
@@ -18,6 +22,11 @@ static inline void core_action_run(i18n_str_id_t menu) {
   case MENU_OPENPGP:
     core_openpgp_run();
     break;
+#if defined(RAILGUN_RESEARCH_TEST) && !defined(BITCOIN_ONLY)
+  case MENU_RAILGUN:
+    rg_run_railgun();
+    break;
+#endif
   case MENU_CONNECT:
     core_connect_wallet();
     break;
@@ -112,9 +121,6 @@ static inline void core_print_fingerprint(char fingerprint[(sizeof(uint32_t) * 2
   base16_encode((uint8_t*) &mfp, fingerprint, sizeof(uint32_t));
 }
 
-#ifdef RAILGUN_RESEARCH_TEST
-#include "railgun_research_test.inc"
-#else
 void core_task_entry(void* pvParameters) {
   if (hal_gpio_get(GPIO_SMARTCARD_PRESENT) == GPIO_RESET) {
     pwr_shutdown();
@@ -151,5 +157,3 @@ void core_task_entry(void* pvParameters) {
     }
   }
 }
-
-#endif

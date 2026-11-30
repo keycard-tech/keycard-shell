@@ -421,10 +421,10 @@ message(STATUS "Linker script: ${LINKER_SCRIPT}")
 # Explicitly enabled local hardware research.
 # Never enabled for normal wallet firmware.
 option(RAILGUN_RESEARCH_TEST
-       "Build dedicated RAILGUN hardware test firmware" OFF)
+       "Enable RAILGUN research signing in Extras" OFF)
 
 set(RAILGUN_RESEARCH_BINDING_DIR ""
-    CACHE PATH "Directory containing research_binding.h")
+    CACHE PATH "Directory containing research_hybrid_binding.h")
 
 set(RAILGUN_RESEARCH_BUILD_ID "local"
     CACHE STRING "Identifier for research firmware evidence")
@@ -442,9 +442,9 @@ if(RAILGUN_RESEARCH_TEST)
     target_compile_definitions(shellos.elf PRIVATE
         RAILGUN_RESEARCH_BUILD_ID="${RAILGUN_RESEARCH_BUILD_ID}")
     if(NOT EXISTS
-       "${RAILGUN_RESEARCH_BINDING_DIR}/research_binding.h")
+       "${RAILGUN_RESEARCH_BINDING_DIR}/research_hybrid_binding.h")
         message(FATAL_ERROR
-            "RAILGUN hardware test requires research_binding.h")
+            "RAILGUN hardware test requires research_hybrid_binding.h")
     endif()
 
     target_compile_definitions(shellos.elf PRIVATE
