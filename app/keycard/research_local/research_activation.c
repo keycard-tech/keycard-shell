@@ -27,7 +27,7 @@ static bool successful_reply(const keycard_t *kc) {
 
 app_err_t rg_research_sign(
     keycard_t *kc,
-    const uint8_t pin[KEYCARD_PIN_LEN],
+    rg_pin_reader_t read_pin,
     uint8_t signatures[RG_SAMPLE_COUNT][64]) {
 
   app_err_t err = ERR_CRYPTO;
@@ -50,10 +50,8 @@ app_err_t rg_research_sign(
   if (kc->ch.open)
     return ERR_CRYPTO;
 
-  for (unsigned i = 0; i < KEYCARD_PIN_LEN; ++i) {
-    if (pin[i] < '0' || pin[i] > '9')
-      return ERR_DATA;
-  }
+  if (!read_pin)
+    return ERR_DATA;
 
   /* Exact research identity applet, no fallback AID. */
   err = RG_TIME_RET(RG_A_IDENTITY, keycard_cmd_select(
@@ -153,8 +151,33 @@ app_err_t rg_research_sign(
   if (status.pin_retries < 2)
     goto done;
 
+  /*
+   * Request credentials only after authentication of
+   * the pinned research identity and retry-count check.
+   * Exclude interactive PIN collection from timings.
+   */
+  uint32_t pin_wait_start = rg_clock();
+  bool pin_read = read_pin(pin_copy);
+  auth_start += rg_clock() - pin_wait_start;
+
+  err = ERR_CANCEL;
+
+  if (!pin_read)
+    goto done;
+
+  err = ERR_CRYPTO;
+
+  if (!kc->ch.open || kc->ch.version != SC_V2)
+    goto done;
+
+  err = ERR_DATA;
+
+  for (unsigned i = 0; i < KEYCARD_PIN_LEN; ++i) {
+    if (pin_copy[i] < '0' || pin_copy[i] > '9')
+      goto done;
+  }
+
   /* Exactly one PIN attempt. */
-  memcpy(pin_copy, pin, sizeof(pin_copy));
 
   err = RG_TIME_RET(RG_A_PIN, keycard_cmd_verify_pin(kc, pin_copy));
 

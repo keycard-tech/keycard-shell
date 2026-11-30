@@ -145,6 +145,11 @@ static bool rg_continuity_verified(void) {
   return false;
 }
 
+static bool rg_read_research_pin(
+    uint8_t pin[KEYCARD_PIN_LEN]) {
+  return ui_read_pin(pin, 3, 1) == CORE_EVT_UI_OK;
+}
+
 static void rg_run_railgun(void) {
   if (!g_core.ready ||
       !g_core.keycard.ch.open ||
@@ -159,7 +164,6 @@ static void rg_run_railgun(void) {
   if (!rg_continuity_verified())
     return;
 
-  uint8_t pin[KEYCARD_PIN_LEN] = {0};
   uint8_t signatures[RG_SAMPLE_COUNT][64] = {{0}};
 
   if (hal_gpio_get(GPIO_SMARTCARD_PRESENT) == GPIO_RESET)
@@ -184,15 +188,8 @@ static void rg_run_railgun(void) {
   if (g_core.keycard.sc.state != SC_READY)
     goto shutdown;
 
-  if (ui_read_pin(pin, 3, 1) != CORE_EVT_UI_OK) {
-    smartcard_deactivate(&g_core.keycard.sc);
-    goto shutdown;
-  }
-
   app_err_t err = rg_research_sign(
-      &g_core.keycard, pin, signatures);
-
-  memzero(pin, sizeof(pin));
+      &g_core.keycard, rg_read_research_pin, signatures);
 
   securechannel_close(&g_core.keycard.ch);
   smartcard_deactivate(&g_core.keycard.sc);
@@ -213,7 +210,6 @@ static void rg_run_railgun(void) {
   }
 
 shutdown:
-  memzero(pin, sizeof(pin));
   memzero(signatures, sizeof(signatures));
 
   for (;;)
