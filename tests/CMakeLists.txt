@@ -516,3 +516,5 @@ target_include_directories(test_railgun_authentication PRIVATE
 
 # Exercise the actual research runner with mocked hardware.
 shellos_test(railgun_transition)
+target_compile_definitions(test_railgun_transition PRIVATE
+    RAILGUN_RESEARCH_TEST=1)

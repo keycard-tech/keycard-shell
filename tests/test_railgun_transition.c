@@ -4,31 +4,19 @@
 #include <stdbool.h>
 #include <string.h>
 #include "unity.h"
+#include "keycard/keycard.h"
 #define assert(condition) TEST_ASSERT_TRUE(condition)
 #include <stdio.h>
 #include <setjmp.h>
 
-#define KEYCARD_PIN_LEN 6
 #define RG_SAMPLE_COUNT 3
-#define SC_V2 2
-#define SC_READY 3
 #define GPIO_RESET 0
 #define GPIO_SMARTCARD_PRESENT 1
 #define MENU_RAILGUN 1
 #define UI_INFO_CANCELLABLE 1
 #define CORE_EVT_UI_OK 1
 #define LSTR(x) ""
-#define ERR_OK 0
-#define ERR_CRYPTO 1
 
-typedef int app_err_t;
-
-typedef struct {
-    struct {
-        int open, version, rg_wallet_eligible;
-    } ch;
-    struct { int state; } sc;
-} keycard_t;
 
 static struct {
     bool ready;
@@ -76,7 +64,7 @@ static void mock_close(void) {
 
 static void mock_deactivate(void) {
     deactivations++;
-    g_core.keycard.sc.state = 0;
+    g_core.keycard.sc.state = SC_DEACTIVATED;
 }
 
 #define smartcard_deactivate(...) mock_deactivate()
@@ -91,7 +79,7 @@ static void mock_init(void) {
 static void mock_activate(void) {
     activations++;
     g_core.keycard.sc.state =
-        mode == ACTIVATE_FAIL ? 0 : SC_READY;
+        mode == ACTIVATE_FAIL ? SC_DEACTIVATED : SC_READY;
     if (mode == USB_AFTER_ACTIVATE) usb = 1;
 }
 
@@ -189,11 +177,11 @@ static void test_session_transitions(void) {
         g_core.ready = !!(mask & 1);
         g_core.keycard.ch.open = !!(mask & 2);
         g_core.keycard.ch.version =
-            (mask & 4) ? SC_V2 : 1;
+            (mask & 4) ? SC_V2 : SC_V1;
         g_core.keycard.ch.rg_wallet_eligible =
             !!(mask & 8);
         g_core.keycard.sc.state =
-            (mask & 16) ? SC_READY : 0;
+            (mask & 16) ? SC_READY : SC_DEACTIVATED;
         present = !!(mask & 32);
         usb = !(mask & 64);
 
