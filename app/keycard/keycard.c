@@ -1,3 +1,7 @@
+#if defined(RAILGUN_RESEARCH_TEST)
+#include "research_normal_identity.h"
+#endif
+
 #include <string.h>
 
 #include "keycard.h"
@@ -497,6 +501,10 @@ static app_err_t keycard_read_name(keycard_t* kc) {
 }
 
 static app_err_t keycard_setup(keycard_t* kc, uint8_t* pin, uint8_t* cached_pin) {
+#if defined(RAILGUN_RESEARCH_TEST)
+  bool rg_wallet_eligible = false;
+  kc->ch.rg_wallet_eligible = 0;
+#endif
   securechannel_close(&kc->ch);
 
   if (keycard_cmd_select(kc, KEYCARD_AID, KEYCARD_AID_LEN) != ERR_OK) {
@@ -588,6 +596,12 @@ static app_err_t keycard_setup(keycard_t* kc, uint8_t* pin, uint8_t* cached_pin)
     if (securechannel_open(&kc->ch, &kc->sc, &kc->apdu, SC_V2, info.v4.cert_data) != ERR_OK) {
       return ERR_TXRX;
     }
+#if defined(RAILGUN_RESEARCH_TEST)
+    /* Exact identity pin, after SCv2 possession proof. */
+    rg_wallet_eligible =
+        memcmp(info.v4.cert_data, rg_normal_identity_pin,
+               sizeof(rg_normal_identity_pin)) == 0;
+#endif
   }
 
   ui_keycard_secure_channel_ok();
@@ -604,6 +618,11 @@ static app_err_t keycard_setup(keycard_t* kc, uint8_t* pin, uint8_t* cached_pin)
   if (init_keys) {
     return keycard_init_keys(kc);
   } else {
+#if defined(RAILGUN_RESEARCH_TEST)
+    kc->ch.rg_wallet_eligible =
+        rg_wallet_eligible && kc->ch.open &&
+        kc->ch.version == SC_V2;
+#endif
     return ERR_OK;
   }
 }

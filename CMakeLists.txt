@@ -424,7 +424,7 @@ option(RAILGUN_RESEARCH_TEST
        "Enable RAILGUN research signing in Extras" OFF)
 
 set(RAILGUN_RESEARCH_BINDING_DIR ""
-    CACHE PATH "Directory containing research_hybrid_binding.h")
+    CACHE PATH "Directory containing private research bindings")
 
 set(RAILGUN_RESEARCH_BUILD_ID "local"
     CACHE STRING "Identifier for research firmware evidence")
@@ -445,6 +445,12 @@ if(RAILGUN_RESEARCH_TEST)
        "${RAILGUN_RESEARCH_BINDING_DIR}/research_hybrid_binding.h")
         message(FATAL_ERROR
             "RAILGUN hardware test requires research_hybrid_binding.h")
+    endif()
+
+    if(NOT EXISTS
+       "${RAILGUN_RESEARCH_BINDING_DIR}/research_normal_identity.h")
+        message(FATAL_ERROR
+            "RAILGUN hardware test requires research_normal_identity.h")
     endif()
 
     target_compile_definitions(shellos.elf PRIVATE

@@ -140,7 +140,24 @@ static void rg_finish(
       "Scan evidence before continuing");
 }
 
+/* Fail closed until physical card continuity is established. */
+static bool rg_continuity_verified(void) {
+  return false;
+}
+
 static void rg_run_railgun(void) {
+  if (!g_core.ready ||
+      !g_core.keycard.ch.open ||
+      g_core.keycard.ch.version != SC_V2 ||
+      !g_core.keycard.ch.rg_wallet_eligible)
+    return;
+
+  if (usb_connected() ||
+      hal_gpio_get(GPIO_SMARTCARD_PRESENT) == GPIO_RESET)
+    return;
+
+  if (!rg_continuity_verified())
+    return;
 
   uint8_t pin[KEYCARD_PIN_LEN] = {0};
   uint8_t signatures[RG_SAMPLE_COUNT][64] = {{0}};
