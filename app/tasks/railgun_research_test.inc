@@ -140,34 +140,32 @@ static void rg_finish(
       "Scan evidence before continuing");
 }
 
-/* Fail closed until physical card continuity is established. */
-static bool rg_continuity_verified(void) {
-  return false;
+static bool rg_card_available(void) {
+  return !usb_connected() &&
+         hal_gpio_get(GPIO_SMARTCARD_PRESENT) != GPIO_RESET;
+}
+
+static bool rg_wallet_eligible(void) {
+  return g_core.ready &&
+         g_core.keycard.ch.open &&
+         g_core.keycard.ch.version == SC_V2 &&
+         g_core.keycard.ch.rg_wallet_eligible &&
+         g_core.keycard.sc.state == SC_READY &&
+         rg_card_available();
 }
 
 static bool rg_read_research_pin(
     uint8_t pin[KEYCARD_PIN_LEN]) {
-  return ui_read_pin(pin, 3, 1) == CORE_EVT_UI_OK;
+  return rg_card_available() &&
+         ui_read_pin(pin, 3, 1) == CORE_EVT_UI_OK &&
+         rg_card_available();
 }
 
 static void rg_run_railgun(void) {
-  if (!g_core.ready ||
-      !g_core.keycard.ch.open ||
-      g_core.keycard.ch.version != SC_V2 ||
-      !g_core.keycard.ch.rg_wallet_eligible)
-    return;
-
-  if (usb_connected() ||
-      hal_gpio_get(GPIO_SMARTCARD_PRESENT) == GPIO_RESET)
-    return;
-
-  if (!rg_continuity_verified())
+  if (!rg_wallet_eligible())
     return;
 
   uint8_t signatures[RG_SAMPLE_COUNT][64] = {{0}};
-
-  if (hal_gpio_get(GPIO_SMARTCARD_PRESENT) == GPIO_RESET)
-    goto shutdown;
 
   if (ui_prompt(
           LSTR(MENU_RAILGUN),
@@ -175,17 +173,21 @@ static void rg_run_railgun(void) {
           UI_INFO_CANCELLABLE) != CORE_EVT_UI_OK)
     return;
 
+  /* Revalidate after the blocking confirmation UI,
+   * before changing the normal wallet session. */
+  if (!rg_wallet_eligible())
+    return;
+
   /* Leave normal wallet operation before selecting
    * the dedicated research applets. */
   g_core.ready = false;
-  if (usb_connected())
-    goto shutdown;
   securechannel_close(&g_core.keycard.ch);
   smartcard_deactivate(&g_core.keycard.sc);
   keycard_init(&g_core.keycard);
   smartcard_activate(&g_core.keycard.sc);
 
-  if (g_core.keycard.sc.state != SC_READY)
+  if (g_core.keycard.sc.state != SC_READY ||
+      !rg_card_available())
     goto shutdown;
 
   app_err_t err = rg_research_sign(
