@@ -271,34 +271,6 @@ static void mod_l_small(uint32_t r[8], const uint32_t a[8]) {
   mp_csub(r, t, L_N);
 }
 
-/* a < 2^256 < 64l: six conditional subtractions */
-static void mod_l_256(uint32_t r[8], const uint32_t a[8]) {
-  uint32_t t[8];
-  mp_csub(t, a, L_X32);
-  mp_csub(t, t, L_X16);
-  mp_csub(t, t, L_X8);
-  mp_csub(t, t, L_X4);
-  mp_csub(t, t, L_X2);
-  mp_csub(r, t, L_N);
-}
-
-/* S' (72 bytes big-endian) = h2.2^512 + h1.2^256 + h0, S = h0 + h1.K1 + h2.K2 mod l, K_i = 2^(256 i) mod l */
-static void sprime_mod_l(uint32_t r[8], const uint8_t in[72]) {
-  uint32_t h0[8], h1[8], h2[8] = {0}, t[8], u[8];
-  be_to_limbs(h0, in + 40);
-  be_to_limbs(h1, in + 8);
-  h2[1] = ((uint32_t)in[0] << 24) | ((uint32_t)in[1] << 16) | ((uint32_t)in[2] << 8) | in[3];
-  h2[0] = ((uint32_t)in[4] << 24) | ((uint32_t)in[5] << 16) | ((uint32_t)in[6] << 8) | in[7];
-  mod_l_256(h0, h0);
-  mod_l_256(h1, h1);
-  mont_mul(t, h1, L_K1R, L_N, L_M0INV); /* h1.K1 mod l */
-  mont_mul(u, h2, L_K2R, L_N, L_M0INV); /* h2.K2 mod l */
-  mp_add(t, t, u);
-  mp_csub(t, t, L_N);
-  mp_add(t, t, h0);
-  mp_csub(r, t, L_N);
-}
-
 /* circomlib packSignature: R8 compressed (y LE, bit 255 = x > (p-1)/2), then S LE */
 static void pack(uint8_t out[64], const uint32_t x[8], const uint32_t y[8], const uint32_t s[8]) {
   uint32_t t[8];
