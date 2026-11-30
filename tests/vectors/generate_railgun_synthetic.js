@@ -22,6 +22,32 @@ const crypto = require("crypto");
 const circomlib = require("circomlibjs");
 
 const PINNED_CIRCOMLIBJS = "0.1.7";
+
+const path = require("path");
+
+/* Version of the circomlibjs package that Node resolves for this script, from its package.json. */
+function resolvedCircomlibjsVersion() {
+  let dir = path.dirname(require.resolve("circomlibjs"));
+  for (;;) {
+    const manifest = path.join(dir, "package.json");
+    if (fs.existsSync(manifest)) {
+      const pkg = JSON.parse(fs.readFileSync(manifest, "utf8"));
+      if (pkg.name === "circomlibjs") return pkg.version;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
+const resolvedVersion = resolvedCircomlibjsVersion();
+if (resolvedVersion !== PINNED_CIRCOMLIBJS) {
+  process.stderr.write(
+    `refusing to run: resolved circomlibjs ${resolvedVersion || "(not found)"}, ` +
+    `but this generator requires exactly ${PINNED_CIRCOMLIBJS}.\n` +
+    `Install it with: npm install --no-save circomlibjs@${PINNED_CIRCOMLIBJS}\n`);
+  process.exit(1);
+}
 const A_MONT = 168698n; // Montgomery coefficient of BabyJubJub
 
 function modp(a, p) {
