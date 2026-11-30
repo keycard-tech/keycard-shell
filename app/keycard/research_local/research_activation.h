@@ -21,4 +21,14 @@ app_err_t rg_research_sign(
     rg_pin_reader_t read_pin,
     uint8_t signatures[RG_SAMPLE_COUNT][64]);
 
+/*
+ * Research eligibility range for the authenticated PIN retry count.
+ * Keycard INIT accepts a configurable PIN retry limit of 2..10
+ * (docs.keycard.tech/en/developers/apdu/init). GET STATUS reports 0xff for an
+ * unavailable counter, so 0xff is refused as well. The research applet's INIT check
+ * (PIN_MIN_RETRIES = 2, PIN_MAX_RETRIES = 10) matches this range.
+ */
+#define RG_PIN_RETRIES_MIN 2
+#define RG_PIN_RETRIES_MAX 10
+
 #endif

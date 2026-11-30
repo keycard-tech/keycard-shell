@@ -1,3 +1,5 @@
+#include "keycard/research_local/research_activation.h"
+
 static bool rg_card_available(void) {
   return !usb_connected() &&
          hal_gpio_get(GPIO_SMARTCARD_PRESENT) != GPIO_RESET;
@@ -14,8 +16,12 @@ static bool rg_wallet_eligible(void) {
 
 static bool rg_read_research_pin(
     uint8_t pin[KEYCARD_PIN_LEN], uint8_t retries) {
+  /* The gate admits only the contract range; this keeps the int8 conversion defined. */
+  if (retries < RG_PIN_RETRIES_MIN || retries > RG_PIN_RETRIES_MAX)
+    return false;
+
   return rg_card_available() &&
-         ui_read_pin(pin, retries, 1) == CORE_EVT_UI_OK &&
+         ui_read_pin(pin, (int8_t)retries, 1) == CORE_EVT_UI_OK &&
          rg_card_available();
 }
 

@@ -148,7 +148,13 @@ app_err_t rg_research_sign(
 
   err = ERR_RETRY;
 
-  if (status.pin_retries < 2)
+  if (status.pin_retries < RG_PIN_RETRIES_MIN)
+    goto done;
+
+  /* Refuse counts above the contract before any PIN prompt, so the reader never receives them. */
+  err = ERR_DATA;
+
+  if (status.pin_retries > RG_PIN_RETRIES_MAX)
     goto done;
 
   /*

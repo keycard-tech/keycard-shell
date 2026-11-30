@@ -62,10 +62,46 @@ enum scenario {
   SIGN_FAILURE,
   DUPLICATE_R,
   TWO_RETRIES,
+  RETRIES_0,
+  RETRIES_4,
+  RETRIES_10,
+  RETRIES_11,
+  RETRIES_127,
+  RETRIES_128,
+  RETRIES_255,
   SUCCESS
 };
 
 static enum scenario mode;
+
+/* The retry count the card reports for each scenario. The default is the firmware's
+ * three. 0 and 1 end the gate with ERR_RETRY; 11 and above, and 0xff (unavailable),
+ * end it with ERR_DATA before any PIN prompt. */
+static uint8_t retries_for(enum scenario m) {
+  switch (m) {
+    case LOW_RETRIES: return 1;
+    case RETRIES_0: return 0;
+    case TWO_RETRIES: return 2;
+    case RETRIES_4: return 4;
+    case RETRIES_10: return 10;
+    case RETRIES_11: return 11;
+    case RETRIES_127: return 127;
+    case RETRIES_128: return 128;
+    case RETRIES_255: return 255;
+    default: return 3;
+  }
+}
+
+/* Counts inside the research contract, 2..10: the run reaches VERIFY and signs. */
+static bool accepted(enum scenario m) {
+  return m == SUCCESS || m == TWO_RETRIES || m == RETRIES_4 || m == RETRIES_10;
+}
+
+/* Counts the gate must refuse before any PIN prompt or VERIFY. */
+static bool refused_before_prompt(enum scenario m) {
+  return m == LOW_RETRIES || m == RETRIES_0 || m == RETRIES_11 ||
+         m == RETRIES_127 || m == RETRIES_128 || m == RETRIES_255;
+}
 
 uint32_t rg_test_clock(void) {
   return ++ticks;
@@ -121,8 +157,9 @@ app_err_t keycard_railgun_reference_candidate(
 }
 
 static bool read_pin(uint8_t *pin, uint8_t retries) {
-  TEST_ASSERT_EQUAL_UINT8(
-      mode == TWO_RETRIES ? 2 : 3, retries);
+  /* An out-of-contract count reaching the prompt is a failure in itself. */
+  TEST_ASSERT_FALSE(refused_before_prompt(mode));
+  TEST_ASSERT_EQUAL_UINT8(retries_for(mode), retries);
   prompts++;
 
   TEST_ASSERT_EQUAL_UINT(1, prompts);
@@ -158,14 +195,14 @@ static bool reaches_status(enum scenario m) {
 }
 
 static bool reads_pin(enum scenario m) {
-  return reaches_status(m) && m != LOW_RETRIES &&
+  return reaches_status(m) && !refused_before_prompt(m) &&
          m != STATUS_TRANSPORT && m != STATUS_PARSE;
 }
 
 static bool sends_verify(enum scenario m) {
   return m == WRONG_PIN || m == VERIFY_SW_6982 || m == VERIFY_SW_6983 ||
          m == VERIFY_TRANSPORT || m == SIGN_FAILURE ||
-         m == DUPLICATE_R || m == TWO_RETRIES || m == SUCCESS;
+         m == DUPLICATE_R || accepted(m);
 }
 
 /* A bare TLV_PUB_KEY answer: the uninitialised applet, which the parser reports as version 0. */
@@ -196,7 +233,7 @@ static void assert_select(unsigned index,
  * The error each refusal returns, from the gate that refuses (app/keycard/research_local/
  * research_activation.c): identity and signer certificate comparisons return ERR_MISMATCH;
  * the version gate returns ERR_VERSION; application info, status and status-template parse
- * failures and the status-gate return ERR_DATA; the retry gate returns ERR_RETRY; a
+ * failures and the status-gate return ERR_DATA; the retry gate returns ERR_RETRY below two retries and ERR_DATA above ten; a
  * cancelled PIN returns ERR_CANCEL; a closed or refused secure channel, a failed VERIFY status
  * word and a failed signing sample return ERR_CRYPTO; a transport failure returns ERR_TXRX.
  */
@@ -212,8 +249,13 @@ static app_err_t expected_error(enum scenario m) {
     case APP_INFO_PARSE:
     case STATUS_PARSE:
     case MALFORMED_PIN:
+    case RETRIES_11:
+    case RETRIES_127:
+    case RETRIES_128:
+    case RETRIES_255:
       return ERR_DATA;
     case LOW_RETRIES:
+    case RETRIES_0:
       return ERR_RETRY;
     case CANCEL_PIN:
       return ERR_CANCEL;
@@ -301,8 +343,7 @@ static void run_case(enum scenario scenario) {
     /* STATUS_TRANSPORT leaves the reply unqueued: the card never answers. */
     if (mode != STATUS_TRANSPORT) {
       uint8_t plain[32];
-      uint8_t retries = mode == LOW_RETRIES ? 1 :
-                        mode == TWO_RETRIES ? 2 : 3;
+      uint8_t retries = retries_for(mode);
 
       size_t len = sc_card_status_plain(plain, retries, 16);
 
@@ -378,7 +419,7 @@ static void run_case(enum scenario scenario) {
         expected_pin, apdu + 5, expected_pin_len);
   }
 
-  if (mode == SUCCESS || mode == TWO_RETRIES) {
+  if (accepted(mode)) {
     TEST_ASSERT_EQUAL_INT(ERR_OK, rc);
     TEST_ASSERT_EQUAL_UINT(3, samples);
 
@@ -476,6 +517,34 @@ static void test_two_retries(void) {
   run_case(TWO_RETRIES);
 }
 
+static void test_retries_zero(void) {
+  run_case(RETRIES_0);
+}
+
+static void test_retries_four(void) {
+  run_case(RETRIES_4);
+}
+
+static void test_retries_ten(void) {
+  run_case(RETRIES_10);
+}
+
+static void test_retries_eleven(void) {
+  run_case(RETRIES_11);
+}
+
+static void test_retries_127(void) {
+  run_case(RETRIES_127);
+}
+
+static void test_retries_128(void) {
+  run_case(RETRIES_128);
+}
+
+static void test_retries_255(void) {
+  run_case(RETRIES_255);
+}
+
 static void test_success(void) {
   run_case(SUCCESS);
 }
@@ -503,6 +572,13 @@ int main(void) {
   RUN_TEST(test_sign_failure);
   RUN_TEST(test_duplicate_commitment);
   RUN_TEST(test_two_retries);
+  RUN_TEST(test_retries_zero);
+  RUN_TEST(test_retries_four);
+  RUN_TEST(test_retries_ten);
+  RUN_TEST(test_retries_eleven);
+  RUN_TEST(test_retries_127);
+  RUN_TEST(test_retries_128);
+  RUN_TEST(test_retries_255);
   RUN_TEST(test_success);
 
   return UNITY_END();
