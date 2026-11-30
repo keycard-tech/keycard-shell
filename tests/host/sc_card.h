@@ -99,7 +99,13 @@ static inline void sc_card_present(void) {
  * is what reports a card that carries a key), the capabilities, and the device certificate. The
  * certificate's first 33 bytes are the identity key on its own, which is what a CA signs -- the rest
  * is that signature and the recovery id to read the CA out of it. */
-static inline size_t sc_card_app_info_v4(uint8_t* out, size_t max, uint16_t version, const uint8_t* cert) {
+static inline size_t sc_card_app_info_v4_with_key_uid(
+    uint8_t* out, size_t max, uint16_t version,
+    const uint8_t* cert, uint8_t key_uid_len) {
+  TEST_ASSERT_TRUE(
+      key_uid_len == 0 ||
+      key_uid_len == APP_INFO_KEY_UID_LEN);
+
   uint8_t inner[192];
   size_t n = 0;
 
@@ -118,9 +124,9 @@ static inline size_t sc_card_app_info_v4(uint8_t* out, size_t max, uint16_t vers
   inner[n++] = APP_STATUS_INITIALIZED;
 
   inner[n++] = 0x8e;
-  inner[n++] = APP_INFO_KEY_UID_LEN;
-  memset(&inner[n], 0x5a, APP_INFO_KEY_UID_LEN);
-  n += APP_INFO_KEY_UID_LEN;
+  inner[n++] = key_uid_len;
+  memset(&inner[n], 0x5a, key_uid_len);
+  n += key_uid_len;
 
   inner[n++] = 0x8d;
   inner[n++] = 1;
@@ -148,6 +154,13 @@ static inline size_t sc_card_app_info_v4(uint8_t* out, size_t max, uint16_t vers
   out[o++] = 0x90;
   out[o++] = 0x00;
   return o;
+}
+
+static inline size_t sc_card_app_info_v4(
+    uint8_t* out, size_t max, uint16_t version,
+    const uint8_t* cert) {
+  return sc_card_app_info_v4_with_key_uid(
+      out, max, version, cert, APP_INFO_KEY_UID_LEN);
 }
 
 /* The application status: how many PIN and PUK retries the card has left, and a key present. */
