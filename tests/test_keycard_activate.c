@@ -54,6 +54,13 @@ static const uint8_t INSTANCE_UID[APP_INFO_INSTANCE_UID_LEN] = {0x11, 0x22, 0x33
 
 static keycard_t kc;
 
+#ifdef RAILGUN_RESEARCH_TEST
+#include "research_normal_identity.h"
+
+/* Synthetic test identity; never a physical card binding. */
+uint8_t rg_normal_identity_pin[33];
+#endif
+
 /* Once the pairing is agreed the card is a v1 channel, so the same model answers it here. */
 static v1_card_t model;
 static uint8_t sc_pub[65];
@@ -84,6 +91,10 @@ static const uint8_t V2_EPHEM_PRIV[32] = {0x51, 0x61, 0x71, 0x81, 0x91, 0xa1, 0x
                                           0xd2, 0xe2, 0xf2, 0x03, 0x13, 0x23, 0x33, 0x43};
 
 void setUp(void) {
+#ifdef RAILGUN_RESEARCH_TEST
+  memset(rg_normal_identity_pin, 0,
+         sizeof(rg_normal_identity_pin));
+#endif
   host_ui_reset();
   host_key_reset();
   hal_host_sc_reset();
@@ -1314,6 +1325,57 @@ void test_an_imported_slip39_group_loads_a_key_template(void) {
   sc_card_assert_no_apdu(10);
 }
 
+#ifdef RAILGUN_RESEARCH_TEST
+
+static void rg_pin_test_identity(void) {
+  v2_card_init(&v2, V2_ID_PRIV, V2_EPHEM_PRIV);
+  memcpy(rg_normal_identity_pin, v2.cert,
+         sizeof(rg_normal_identity_pin));
+}
+
+static void test_rg_ordinary_wallet_remains_ineligible(void) {
+  test_a_v4_card_already_trusted_is_opened_and_unlocked();
+
+  TEST_ASSERT_EQUAL_UINT8(1, kc.ch.open);
+  TEST_ASSERT_EQUAL_UINT8(0, kc.ch.rg_wallet_eligible);
+}
+
+static void test_rg_authenticated_wallet_becomes_eligible(void) {
+  rg_pin_test_identity();
+
+  test_a_v4_card_already_trusted_is_opened_and_unlocked();
+
+  TEST_ASSERT_EQUAL_UINT8(1, kc.ch.open);
+  TEST_ASSERT_EQUAL_INT(SC_V2, kc.ch.version);
+  TEST_ASSERT_EQUAL_UINT8(1, kc.ch.rg_wallet_eligible);
+
+  securechannel_close(&kc.ch);
+
+  TEST_ASSERT_EQUAL_UINT8(0, kc.ch.open);
+  TEST_ASSERT_EQUAL_UINT8(0, kc.ch.rg_wallet_eligible);
+}
+
+static void test_rg_legacy_wallet_remains_ineligible(void) {
+  rg_pin_test_identity();
+
+  test_a_card_is_paired_opened_and_unlocked();
+
+  TEST_ASSERT_EQUAL_UINT8(1, kc.ch.open);
+  TEST_ASSERT_EQUAL_INT(SC_V1, kc.ch.version);
+  TEST_ASSERT_EQUAL_UINT8(0, kc.ch.rg_wallet_eligible);
+}
+
+static void test_rg_untrusted_wallet_remains_ineligible(void) {
+  rg_pin_test_identity();
+
+  test_a_v4_card_declined_by_the_user_is_not_trusted_and_not_opened();
+
+  TEST_ASSERT_EQUAL_UINT8(0, kc.ch.open);
+  TEST_ASSERT_EQUAL_UINT8(0, kc.ch.rg_wallet_eligible);
+}
+
+#endif
+
 int main(void) {
   UNITY_BEGIN();
 
@@ -1339,6 +1401,13 @@ int main(void) {
   RUN_TEST(test_a_v4_card_accepted_despite_its_certificate_is_whitelisted);
   RUN_TEST(test_a_v4_card_already_trusted_is_opened_and_unlocked);
   RUN_TEST(test_a_v4_card_declined_by_the_user_is_not_trusted_and_not_opened);
+
+#ifdef RAILGUN_RESEARCH_TEST
+  RUN_TEST(test_rg_ordinary_wallet_remains_ineligible);
+  RUN_TEST(test_rg_authenticated_wallet_becomes_eligible);
+  RUN_TEST(test_rg_legacy_wallet_remains_ineligible);
+  RUN_TEST(test_rg_untrusted_wallet_remains_ineligible);
+#endif
 
   return UNITY_END();
 }

@@ -475,3 +475,44 @@ target_sources(test_multisend PRIVATE
     ${SHELLOS_ROOT}/app/ethereum/eth_multisend.c)
 
 shellos_test(amount LIBS app_amount)
+
+# Exercise the real wallet activation and secure-channel sources
+# with the research feature enabled and synthetic identity bindings.
+# Keep this variant separate from the default wallet tests.
+shellos_test(railgun_eligibility
+    SRC test_keycard_activate.c
+    LIBS app_settings ui_seam app_iso7816 app_aes app_crypto
+         app_keys app_pairing app_storage app_util)
+
+get_target_property(RG_KEYCARD_SOURCES app_keycard SOURCES)
+get_target_property(RG_CMDSET_SOURCES app_keycard_cmdset SOURCES)
+
+target_sources(test_railgun_eligibility PRIVATE
+    ${RG_KEYCARD_SOURCES}
+    ${RG_CMDSET_SOURCES})
+
+target_compile_definitions(test_railgun_eligibility PRIVATE
+    RAILGUN_RESEARCH_TEST=1)
+
+target_include_directories(test_railgun_eligibility PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/railgun)
+
+# Real research authentication over the scripted SCv2 transport.
+# Only the final signature candidate operation is mocked.
+shellos_test(railgun_authentication
+    LIBS app_iso7816 app_aes app_crypto
+         app_keys app_pairing app_storage app_util)
+
+target_sources(test_railgun_authentication PRIVATE
+    ${RG_CMDSET_SOURCES}
+    ${SHELLOS_ROOT}/app/keycard/application_info.c
+    ${SHELLOS_ROOT}/app/keycard/research_local/research_activation.c)
+
+target_compile_definitions(test_railgun_authentication PRIVATE
+    RAILGUN_RESEARCH_TEST=1)
+
+target_include_directories(test_railgun_authentication PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/railgun)
+
+# Exercise the actual research runner with mocked hardware.
+shellos_test(railgun_transition)
