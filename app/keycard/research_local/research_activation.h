@@ -4,6 +4,12 @@
 #include "keycard/keycard.h"
 #include "research_timing.h"
 
+/*
+ * Reader contract. retries is the authenticated PIN retry count that the card reported.
+ * It is always within RG_PIN_RETRIES_MIN..RG_PIN_RETRIES_MAX when the reader is called.
+ * The secret-entry screen does not display it. Only SECRET_NEW_CODE (-1) changes the
+ * prompt, so a count must never alias that value; a uint8_t 255 would do so when converted.
+ */
 typedef bool (*rg_pin_reader_t)(
     uint8_t pin[KEYCARD_PIN_LEN], uint8_t retries);
 
