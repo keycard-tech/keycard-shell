@@ -54,6 +54,13 @@ static const uint8_t INSTANCE_UID[APP_INFO_INSTANCE_UID_LEN] = {0x11, 0x22, 0x33
 
 static keycard_t kc;
 
+#ifdef RAILGUN_RESEARCH_TEST
+#include "research_normal_identity.h"
+
+/* Synthetic test identity; never a physical card binding. */
+uint8_t rg_normal_identity_pin[33];
+#endif
+
 /* Once the pairing is agreed the card is a v1 channel, so the same model answers it here. */
 static v1_card_t model;
 static uint8_t sc_pub[65];
@@ -84,6 +91,10 @@ static const uint8_t V2_EPHEM_PRIV[32] = {0x51, 0x61, 0x71, 0x81, 0x91, 0xa1, 0x
                                           0xd2, 0xe2, 0xf2, 0x03, 0x13, 0x23, 0x33, 0x43};
 
 void setUp(void) {
+#ifdef RAILGUN_RESEARCH_TEST
+  memset(rg_normal_identity_pin, 0,
+         sizeof(rg_normal_identity_pin));
+#endif
   host_ui_reset();
   host_key_reset();
   hal_host_sc_reset();
@@ -1314,6 +1325,255 @@ void test_an_imported_slip39_group_loads_a_key_template(void) {
   sc_card_assert_no_apdu(10);
 }
 
+#ifdef RAILGUN_RESEARCH_TEST
+
+static void rg_pin_test_identity(void) {
+  v2_card_init(&v2, V2_ID_PRIV, V2_EPHEM_PRIV);
+  memcpy(rg_normal_identity_pin, v2.cert,
+         sizeof(rg_normal_identity_pin));
+}
+
+/* Synthetic SCv2 card, with or without previously
+ * initialized wallet keys. */
+static void rg_queue_v4_wallet(bool has_keys) {
+  sc_card_present();
+
+  v2_card_init(&v2, V2_ID_PRIV, V2_EPHEM_PRIV);
+
+  uint8_t answer[224];
+
+  const size_t len = sc_card_app_info_v4_with_key_uid(
+      answer, sizeof(answer), 0x0400, v2.cert,
+      has_keys ? APP_INFO_KEY_UID_LEN : 0);
+
+  card_says(answer, len);
+
+  hal_host_rng_seed(RNG_SEED);
+  v2_card_draws(&v2);
+  v2_card_queue_open(&v2, (uint8_t)card_seq++);
+
+  card_v2_says_name();
+
+  uint8_t status[32];
+  size_t status_len = sc_card_status_plain(status, 3, 16);
+  status[10] = has_keys ? 1 : 0;
+
+  card_v2_says(0xf2, 0, NULL, 0, status, status_len);
+}
+
+static void test_rg_initialized_wallet_requires_reactivation(void) {
+  static const uint8_t pin[KEYCARD_PIN_LEN] = {
+      '7', '8', '9', '0', '1', '2'
+  };
+
+  rg_pin_test_identity();
+
+  TEST_ASSERT_EQUAL_INT(
+      ERR_OK, scv2_whitelist_add(v2.cert));
+
+  /* Even a stale eligibility flag must be discarded. */
+  kc.ch.rg_wallet_eligible = 1;
+
+  rg_queue_v4_wallet(false);
+
+  host_ui_script_pin(pin);
+  host_ui_answer_call("ui_read_pin", CORE_EVT_UI_OK);
+
+  card_v2_says_ok(0x20, 0, pin, sizeof(pin));
+
+  host_ui_script_mnemonic(MENU_MNEMO_GENERATE, 12, false);
+  host_ui_answer_prompt(CORE_EVT_UI_OK);
+  host_ui_answer_call("ui_backup_mnemonic", CORE_EVT_UI_OK);
+
+  uint8_t entropy[24];
+  uint16_t indexes[BIP39_MAX_MNEMONIC_LEN];
+
+  for (unsigned i = 0; i < 12; ++i) {
+    entropy[2 * i] = (uint8_t)(i % 8);
+    entropy[2 * i + 1] = (uint8_t)(i * 7);
+
+    indexes[i] = (uint16_t)(
+        (entropy[2 * i] << 8) | entropy[2 * i + 1]);
+  }
+
+  uint8_t generated[26];
+
+  memcpy(generated, entropy, sizeof(entropy));
+  generated[24] = 0x90;
+  generated[25] = 0x00;
+
+  card_v2_says(
+      0xd2, 4, NULL, 0, generated, sizeof(generated));
+
+  uint8_t seed[64];
+
+  mnemonic_indexes_to_seed(indexes, 12, "", seed);
+
+  card_v2_says_ok(0xd0, 3, seed, sizeof(seed));
+
+  hal_host_rng_seed(RNG_SEED);
+  keycard_activate(&kc);
+
+  TEST_ASSERT_EQUAL_UINT(
+      1, host_ui_call_count("ui_keycard_no_keys"));
+
+  TEST_ASSERT_EQUAL_UINT(
+      1, host_ui_call_count("ui_seed_loaded"));
+
+  TEST_ASSERT_EQUAL_UINT(
+      0, host_ui_call_count("ui_card_transport_error"));
+
+  TEST_ASSERT_EQUAL_UINT8(1, kc.ch.open);
+  TEST_ASSERT_EQUAL_INT(SC_V2, kc.ch.version);
+
+  /* Successful key loading must not establish eligibility. */
+  TEST_ASSERT_EQUAL_UINT8(0, kc.ch.rg_wallet_eligible);
+
+  uint8_t apdu[256];
+  size_t len = sc_card_apdu(6, apdu, sizeof(apdu));
+
+  TEST_ASSERT_EQUAL_HEX8(0x18, apdu[1]);
+  TEST_ASSERT_EQUAL_UINT(6 + sealed_want_len, len);
+
+  TEST_ASSERT_EQUAL_MEMORY(
+      sealed_want, apdu + 5, sealed_want_len);
+
+  TEST_ASSERT_NULL(memmem(apdu, len, seed, sizeof(seed)));
+  sc_card_assert_no_apdu(7);
+
+  /* Simulate a fresh activation of the same initialized card.
+   * Preserve the synthetic identity and whitelist. */
+  securechannel_close(&kc.ch);
+  smartcard_deactivate(&kc.sc);
+
+  host_ui_reset();
+  hal_host_sc_reset();
+  hal_host_aes_reset();
+
+  card_seq = 0;
+  keycard_init(&kc);
+
+  TEST_ASSERT_EQUAL_UINT8(0, kc.ch.rg_wallet_eligible);
+
+  rg_queue_v4_wallet(true);
+
+  host_ui_script_pin(pin);
+  host_ui_answer_call("ui_read_pin", CORE_EVT_UI_OK);
+
+  card_v2_says_ok(0x20, 0, pin, sizeof(pin));
+
+  hal_host_rng_seed(RNG_SEED);
+  keycard_activate(&kc);
+
+  TEST_ASSERT_EQUAL_UINT(
+      1, host_ui_call_count("ui_keycard_pin_ok"));
+
+  TEST_ASSERT_EQUAL_UINT(
+      0, host_ui_call_count("ui_card_transport_error"));
+
+  TEST_ASSERT_EQUAL_UINT8(1, kc.ch.open);
+  TEST_ASSERT_EQUAL_INT(SC_V2, kc.ch.version);
+  TEST_ASSERT_EQUAL_UINT8(1, kc.ch.rg_wallet_eligible);
+
+  sc_card_assert_no_apdu(5);
+}
+
+static void test_rg_failed_pin_leaves_no_eligibility(void) {
+  static const uint8_t pin[KEYCARD_PIN_LEN] = {
+      '7', '8', '9', '0', '1', '2'
+  };
+
+  rg_pin_test_identity();
+
+  TEST_ASSERT_EQUAL_INT(
+      ERR_OK, scv2_whitelist_add(v2.cert));
+
+  /* Eligibility must not survive a failed PIN, whatever state a previous session left behind. */
+  kc.ch.rg_wallet_eligible = 1;
+
+  rg_queue_v4_wallet(true);
+
+  host_ui_script_pin(pin);
+  host_ui_answer_call("ui_read_pin", CORE_EVT_UI_OK);
+
+  const uint8_t wrong_pin[] = {0x63, 0xc2};
+
+  card_v2_says(
+      0x20, 0, pin, sizeof(pin),
+      wrong_pin, sizeof(wrong_pin));
+
+  /* Terminate the second verification with a
+   * non-retry authentication failure. */
+  const uint8_t denied[] = {0x69, 0x82};
+
+  card_v2_says(
+      0x20, 0, pin, sizeof(pin),
+      denied, sizeof(denied));
+
+  hal_host_rng_seed(RNG_SEED);
+  keycard_activate(&kc);
+
+  TEST_ASSERT_EQUAL_UINT(
+      1, host_ui_call_count("ui_keycard_wrong_pin"));
+
+  TEST_ASSERT_EQUAL_UINT8(
+      2, host_ui_wrong_pin_retries());
+
+  TEST_ASSERT_EQUAL_UINT(
+      0, host_ui_call_count("ui_keycard_pin_ok"));
+
+  TEST_ASSERT_EQUAL_UINT(
+      1, host_ui_call_count("ui_card_transport_error"));
+
+  TEST_ASSERT_EQUAL_UINT8(0, kc.ch.rg_wallet_eligible);
+  TEST_ASSERT_EQUAL_INT(SC_DEACTIVATED, kc.sc.state);
+
+  sc_card_assert_no_apdu(6);
+}
+
+static void test_rg_ordinary_wallet_remains_ineligible(void) {
+  test_a_v4_card_already_trusted_is_opened_and_unlocked();
+
+  TEST_ASSERT_EQUAL_UINT8(1, kc.ch.open);
+  TEST_ASSERT_EQUAL_UINT8(0, kc.ch.rg_wallet_eligible);
+}
+
+static void test_rg_authenticated_wallet_becomes_eligible(void) {
+  rg_pin_test_identity();
+
+  test_a_v4_card_already_trusted_is_opened_and_unlocked();
+
+  TEST_ASSERT_EQUAL_UINT8(1, kc.ch.open);
+  TEST_ASSERT_EQUAL_INT(SC_V2, kc.ch.version);
+  TEST_ASSERT_EQUAL_UINT8(1, kc.ch.rg_wallet_eligible);
+
+  securechannel_close(&kc.ch);
+
+  TEST_ASSERT_EQUAL_UINT8(0, kc.ch.open);
+  TEST_ASSERT_EQUAL_UINT8(0, kc.ch.rg_wallet_eligible);
+}
+
+static void test_rg_legacy_wallet_remains_ineligible(void) {
+  rg_pin_test_identity();
+
+  test_a_card_is_paired_opened_and_unlocked();
+
+  TEST_ASSERT_EQUAL_UINT8(1, kc.ch.open);
+  TEST_ASSERT_EQUAL_INT(SC_V1, kc.ch.version);
+  TEST_ASSERT_EQUAL_UINT8(0, kc.ch.rg_wallet_eligible);
+}
+
+static void test_rg_untrusted_wallet_remains_ineligible(void) {
+  rg_pin_test_identity();
+
+  test_a_v4_card_declined_by_the_user_is_not_trusted_and_not_opened();
+
+  TEST_ASSERT_EQUAL_UINT8(0, kc.ch.open);
+  TEST_ASSERT_EQUAL_UINT8(0, kc.ch.rg_wallet_eligible);
+}
+
+#endif
+
 int main(void) {
   UNITY_BEGIN();
 
@@ -1339,6 +1599,15 @@ int main(void) {
   RUN_TEST(test_a_v4_card_accepted_despite_its_certificate_is_whitelisted);
   RUN_TEST(test_a_v4_card_already_trusted_is_opened_and_unlocked);
   RUN_TEST(test_a_v4_card_declined_by_the_user_is_not_trusted_and_not_opened);
+
+#ifdef RAILGUN_RESEARCH_TEST
+  RUN_TEST(test_rg_ordinary_wallet_remains_ineligible);
+  RUN_TEST(test_rg_authenticated_wallet_becomes_eligible);
+  RUN_TEST(test_rg_legacy_wallet_remains_ineligible);
+  RUN_TEST(test_rg_untrusted_wallet_remains_ineligible);
+  RUN_TEST(test_rg_initialized_wallet_requires_reactivation);
+  RUN_TEST(test_rg_failed_pin_leaves_no_eligibility);
+#endif
 
   return UNITY_END();
 }

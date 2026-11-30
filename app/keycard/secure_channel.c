@@ -4,6 +4,9 @@
 #include "error.h"
 
 app_err_t securechannel_open(secure_channel_t* sc, smartcard_t* card, apdu_t* apdu, sc_version_t version, void* context_data) {
+#if defined(RAILGUN_RESEARCH_TEST)
+  sc->rg_wallet_eligible = 0;
+#endif
   app_err_t err;
 
   if (version == SC_V2) {
@@ -31,6 +34,9 @@ app_err_t securechannel_open(secure_channel_t* sc, smartcard_t* card, apdu_t* ap
 }
 
 app_err_t securechannel_init(smartcard_t* card, secure_channel_t* sc, apdu_t* apdu, sc_version_t version, uint8_t* sc_data, uint8_t* data, uint32_t len) {
+#if defined(RAILGUN_RESEARCH_TEST)
+  sc->rg_wallet_eligible = 0;
+#endif
     if (version == SC_V2) {
       app_err_t err = securechannel_v2_open(&sc->v2, card, apdu, sc_data);
       if (err != ERR_OK) {
@@ -75,6 +81,9 @@ app_err_t securechannel_send_apdu(smartcard_t* card, secure_channel_t *sc, apdu_
 /* Also correct on a struct that was never opened, which is what the callers at boot and at card
  * removal rely on: it only zeroes, whatever half it picks. */
 void securechannel_close(secure_channel_t* sc) {
+#if defined(RAILGUN_RESEARCH_TEST)
+  sc->rg_wallet_eligible = 0;
+#endif
   if (sc->version == SC_V2) {
     securechannel_v2_close(&sc->v2);
   } else {
