@@ -417,7 +417,8 @@ void test_closing_zeroes_the_session(void) {
 }
 
 #include "keycard/keycard_railgun_reference.h"
-#include "vectors/railgun_physical_replay.h"
+#include "crypto/railgun_reference/railgun_reference_signer.h"
+#include "vectors/railgun_synthetic_replay.h"
 
 static void rg_queue(
     const uint8_t *data, size_t size,
@@ -446,7 +447,8 @@ static void rg_assert_command(
     unsigned index,
     const uint8_t nonce[SCV2_NONCE_SIZE],
     uint8_t ins,
-    const uint8_t *data, size_t size) {
+    const uint8_t *data, size_t size,
+    bool check_data) {
 
   uint8_t sealed[128], inner[64];
 
@@ -469,10 +471,20 @@ static void rg_assert_command(
 
   TEST_ASSERT_EQUAL_MEMORY(header, inner, 5);
 
-  if (size)
+  if (check_data && size)
     TEST_ASSERT_EQUAL_MEMORY(data, inner + 5, size);
 }
 
+/*
+ * Fault table (fixture 0, zero message, synthetic key A):
+ *   0  valid                        7  non-canonical scalar (s + L)
+ *   1  wrong expected key           8  scalar for challenge c+1
+ *   2  invalid commitment prefix    9  wrong message (host side)
+ *   3  tampered scalar reply       10  off-curve commitment
+ *   4  short commitment            11  off-curve public key
+ *   5  altered scalar (s + 1)
+ *   6  torsion commitment (subgroup)
+ */
 static void rg_exercise(unsigned index, unsigned fault) {
   const rg_fixture_t *f = &rg_fixtures[index];
 
@@ -480,13 +492,31 @@ static void rg_exercise(unsigned index, unsigned fault) {
   uint8_t nonce[3][SCV2_NONCE_SIZE];
   uint8_t candidate[64];
 
-  uint8_t bad_a[65], bad_r[65];
+  uint8_t bad_a[65], bad_r[65], off_r[65];
+  uint8_t expected_a[65], message[32];
 
   memcpy(bad_a, f->a, sizeof(bad_a));
   memcpy(bad_r, f->r, sizeof(bad_r));
+  memcpy(off_r, f->r, sizeof(off_r));
+  memcpy(expected_a, f->a, sizeof(expected_a));
+  memcpy(message, f->message, sizeof(message));
 
   bad_a[64] ^= 1;
   bad_r[0] = 0x02;
+  off_r[64] ^= 1;
+
+  if (fault == 11) {
+    /* The card and the expectation agree on a key that is off the curve. */
+    memcpy(expected_a, bad_a, sizeof(expected_a));
+  }
+
+  if (fault == 9)
+    message[31] ^= 1;
+
+  const bool b1_only = fault == 1 || fault == 11;
+  const bool stops_before_b3 =
+      fault == 2 || fault == 4 || fault == 6 || fault == 10;
+  const bool sends_b3 = !(b1_only || stops_before_b3);
 
   handshake_draws();
 
@@ -496,16 +526,21 @@ static void rg_exercise(unsigned index, unsigned fault) {
   sc_card_activate(&kc.sc);
   sc_card_answer(answer, n, 0);
 
-  rg_queue(fault == 1 ? bad_a : f->a,
+  rg_queue(b1_only ? bad_a : f->a,
            65, 1, nonce[0], 0);
 
-  if (fault != 1) {
-    rg_queue(fault == 2 ? bad_r : (fault == 6 ? rg_torsion_r : f->r),
+  if (!b1_only) {
+    rg_queue(fault == 2 ? bad_r :
+             fault == 6 ? rg_torsion_r :
+             fault == 10 ? off_r : f->r,
              fault == 4 ? 64 : 65,
              2, nonce[1], 0);
 
-    if (fault != 2 && fault != 4 && fault != 6) {
-      rg_queue(fault == 5 ? rg_altered_s : f->scalar, 32, 3, nonce[2],
+    if (!stops_before_b3) {
+      rg_queue(fault == 5 ? rg_altered_s :
+               fault == 7 ? rg_noncanonical_s :
+               fault == 8 ? rg_other_challenge_s : f->scalar,
+               32, 3, nonce[2],
                fault == 3);
     }
   }
@@ -522,16 +557,17 @@ static void rg_exercise(unsigned index, unsigned fault) {
   memset(candidate, 0xff, sizeof(candidate));
 
   app_err_t rc = keycard_railgun_reference_candidate(
-      &kc, f->a, f->message, candidate);
+      &kc, expected_a, message, candidate);
 
-  rg_assert_command(0, nonce[0], 0xB1, NULL, 0);
+  rg_assert_command(0, nonce[0], 0xB1, NULL, 0, true);
 
-  if (fault != 1)
-    rg_assert_command(1, nonce[1], 0xB2, NULL, 0);
+  if (!b1_only)
+    rg_assert_command(1, nonce[1], 0xB2, NULL, 0, true);
 
-  if (fault == 0 || fault == 3 || fault == 5)
-    rg_assert_command(
-        2, nonce[2], 0xB3, f->challenge, 32);
+  /* A wrong message makes the host derive a different challenge, so only the shape is checked. */
+  if (sends_b3)
+    rg_assert_command(2, nonce[2], 0xB3,
+                      f->challenge, 32, fault != 9);
 
   if (fault == 0) {
     TEST_ASSERT_EQUAL_INT(ERR_OK, rc);
@@ -546,8 +582,7 @@ static void rg_exercise(unsigned index, unsigned fault) {
     TEST_ASSERT_EQUAL_UINT8(0, kc.ch.open);
 
     sc_card_assert_no_apdu(
-        fault == 1 ? 1 :
-        (fault == 3 || fault == 5) ? 3 : 2);
+        b1_only ? 1 : (stops_before_b3 ? 2 : 3));
   }
 }
 
@@ -600,6 +635,57 @@ static void rg_non_subgroup_commitment(void) {
   rg_exercise(0, 6);
 }
 
+static void rg_noncanonical_scalar(void) { rg_exercise(0, 7); }
+static void rg_other_challenge_scalar(void) { rg_exercise(0, 8); }
+static void rg_wrong_message(void) { rg_exercise(0, 9); }
+static void rg_off_curve_commitment(void) { rg_exercise(0, 10); }
+static void rg_off_curve_key(void) { rg_exercise(0, 11); }
+
+/*
+ * The invalid-point gates, asserted directly rather than through the signing result: a point
+ * that decodes but lies outside the prime-order subgroup is refused by the subgroup gate, and a
+ * point that is off the curve is refused by the decoder.
+ */
+static void rg_subgroup_gate_refuses_torsion(void) {
+  uint8_t ed[64], hash[32], challenge[32];
+
+  TEST_ASSERT_TRUE(railgun_ref_decode(rg_torsion_r, ed));
+  TEST_ASSERT_FALSE(railgun_ref_is_prime_order(ed));
+  TEST_ASSERT_FALSE(railgun_ref_challenge(
+      rg_torsion_r, rg_fixtures[0].a,
+      rg_fixtures[0].message, true,
+      ed, hash, challenge));
+}
+
+static void rg_decoder_refuses_off_curve_point(void) {
+  uint8_t off[65], ed[64];
+
+  memcpy(off, rg_fixtures[0].r, sizeof(off));
+  off[64] ^= 1;
+
+  TEST_ASSERT_FALSE(railgun_ref_decode(off, ed));
+}
+
+static void rg_verify_accepts_canonical_scalar(void) {
+  uint8_t ed[64];
+  const rg_fixture_t *f = &rg_fixtures[0];
+
+  TEST_ASSERT_TRUE(railgun_ref_decode(f->r, ed));
+  TEST_ASSERT_TRUE(railgun_ref_verify(f->a, ed, f->challenge, f->scalar));
+}
+
+/*
+ * The verifier itself refuses a scalar that is congruent to the valid one but not reduced
+ * (s + L). Asserted on railgun_ref_verify directly, so removing its canonical check fails here.
+ */
+static void rg_verify_refuses_noncanonical_scalar(void) {
+  uint8_t ed[64];
+  const rg_fixture_t *f = &rg_fixtures[0];
+
+  TEST_ASSERT_TRUE(railgun_ref_decode(f->r, ed));
+  TEST_ASSERT_FALSE(railgun_ref_verify(f->a, ed, f->challenge, rg_noncanonical_s));
+}
+
 int main(void) {
   UNITY_BEGIN();
 
@@ -625,5 +711,14 @@ int main(void) {
   RUN_TEST(rg_v1_refused);
   RUN_TEST(rg_authenticated_wrong_scalar);
   RUN_TEST(rg_non_subgroup_commitment);
+  RUN_TEST(rg_noncanonical_scalar);
+  RUN_TEST(rg_other_challenge_scalar);
+  RUN_TEST(rg_wrong_message);
+  RUN_TEST(rg_off_curve_commitment);
+  RUN_TEST(rg_off_curve_key);
+  RUN_TEST(rg_subgroup_gate_refuses_torsion);
+  RUN_TEST(rg_decoder_refuses_off_curve_point);
+  RUN_TEST(rg_verify_accepts_canonical_scalar);
+  RUN_TEST(rg_verify_refuses_noncanonical_scalar);
   return UNITY_END();
 }
