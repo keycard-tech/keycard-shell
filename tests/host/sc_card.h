@@ -99,9 +99,9 @@ static inline void sc_card_present(void) {
  * is what reports a card that carries a key), the capabilities, and the device certificate. The
  * certificate's first 33 bytes are the identity key on its own, which is what a CA signs -- the rest
  * is that signature and the recovery id to read the CA out of it. */
-static inline size_t sc_card_app_info_v4_with_key_uid(
+static inline size_t sc_card_app_info_v4_full(
     uint8_t* out, size_t max, uint16_t version,
-    const uint8_t* cert, uint8_t key_uid_len) {
+    const uint8_t* cert, uint8_t key_uid_len, uint8_t app_status) {
   TEST_ASSERT_TRUE(
       key_uid_len == 0 ||
       key_uid_len == APP_INFO_KEY_UID_LEN);
@@ -121,7 +121,7 @@ static inline size_t sc_card_app_info_v4_with_key_uid(
 
   inner[n++] = 0x8c;
   inner[n++] = 1;
-  inner[n++] = APP_STATUS_INITIALIZED;
+  inner[n++] = app_status;
 
   inner[n++] = 0x8e;
   inner[n++] = key_uid_len;
@@ -154,6 +154,13 @@ static inline size_t sc_card_app_info_v4_with_key_uid(
   out[o++] = 0x90;
   out[o++] = 0x00;
   return o;
+}
+
+static inline size_t sc_card_app_info_v4_with_key_uid(
+    uint8_t* out, size_t max, uint16_t version,
+    const uint8_t* cert, uint8_t key_uid_len) {
+  return sc_card_app_info_v4_full(
+      out, max, version, cert, key_uid_len, APP_STATUS_INITIALIZED);
 }
 
 static inline size_t sc_card_app_info_v4(

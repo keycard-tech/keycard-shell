@@ -29,15 +29,36 @@ static v2_card_t card;
 static unsigned prompts, samples;
 static uint32_t ticks;
 
+/*
+ * Each scenario names the first point at which the card misbehaves. The predicates below
+ * derive, from the scenario alone, which exchanges the shell performs and which gates it
+ * must refuse at. Gates refuse before any PIN prompt is shown, so those scenarios assert
+ * zero prompts, zero VERIFY commands and a closed session.
+ *
+ * G1: unsupported application version      (UNSUPPORTED_VERSION, UNINITIALIZED_CARD)
+ * G2: invalid or unsupported status        (UNSUPPORTED_STATUS)
+ * G3: generic VERIFY status and transport  (VERIFY_SW_6982, VERIFY_SW_6983, VERIFY_TRANSPORT)
+ * G4: status transport, status parse and   (STATUS_TRANSPORT, STATUS_PARSE, APP_INFO_PARSE)
+ *     application-info parse failures
+ */
 enum scenario {
   BAD_IDENTITY,
   BAD_SIGNER,
+  UNSUPPORTED_VERSION,
+  UNINITIALIZED_CARD,
+  UNSUPPORTED_STATUS,
+  APP_INFO_PARSE,
   BAD_HANDSHAKE,
+  STATUS_TRANSPORT,
+  STATUS_PARSE,
   LOW_RETRIES,
   CANCEL_PIN,
   MALFORMED_PIN,
   LOST_CHANNEL,
   WRONG_PIN,
+  VERIFY_SW_6982,
+  VERIFY_SW_6983,
+  VERIFY_TRANSPORT,
   SIGN_FAILURE,
   DUPLICATE_R,
   TWO_RETRIES,
@@ -124,6 +145,42 @@ static bool read_pin(uint8_t *pin, uint8_t retries) {
   return mode != CANCEL_PIN;
 }
 
+/* Gates that refuse on the signer's application info, before any SCv2 open. */
+static bool stops_at_signer(enum scenario m) {
+  return m == BAD_IDENTITY || m == BAD_SIGNER ||
+         m == UNSUPPORTED_VERSION || m == UNINITIALIZED_CARD ||
+         m == UNSUPPORTED_STATUS || m == APP_INFO_PARSE;
+}
+
+/* The shell sends STATUS (a fourth block), so the PIN gates are behind it. */
+static bool reaches_status(enum scenario m) {
+  return !stops_at_signer(m) && m != BAD_HANDSHAKE;
+}
+
+static bool reads_pin(enum scenario m) {
+  return reaches_status(m) && m != LOW_RETRIES &&
+         m != STATUS_TRANSPORT && m != STATUS_PARSE;
+}
+
+static bool sends_verify(enum scenario m) {
+  return m == WRONG_PIN || m == VERIFY_SW_6982 || m == VERIFY_SW_6983 ||
+         m == VERIFY_TRANSPORT || m == SIGN_FAILURE ||
+         m == DUPLICATE_R || m == TWO_RETRIES || m == SUCCESS;
+}
+
+/* A bare TLV_PUB_KEY answer: the uninitialised applet, which the parser reports as version 0. */
+static size_t uninitialized_info(uint8_t *out, size_t max) {
+  TEST_ASSERT_LESS_OR_EQUAL_UINT(max, APP_INFO_PUBKEY_LEN + 4);
+
+  out[0] = 0x80;
+  out[1] = APP_INFO_PUBKEY_LEN;
+  memcpy(out + 2, card.cert, APP_INFO_PUBKEY_LEN);
+  out[2 + APP_INFO_PUBKEY_LEN] = 0x90;
+  out[3 + APP_INFO_PUBKEY_LEN] = 0x00;
+
+  return 4 + APP_INFO_PUBKEY_LEN;
+}
+
 static void assert_select(unsigned index,
                           const uint8_t aid[8]) {
   uint8_t apdu[256];
@@ -133,6 +190,47 @@ static void assert_select(unsigned index,
   TEST_ASSERT_EQUAL_HEX8(0xa4, apdu[1]);
   TEST_ASSERT_EQUAL_UINT8(8, apdu[4]);
   TEST_ASSERT_EQUAL_MEMORY(aid, apdu + 5, 8);
+}
+
+/*
+ * The error each refusal returns, from the gate that refuses (app/keycard/research_local/
+ * research_activation.c): identity and signer certificate comparisons return ERR_MISMATCH;
+ * the version gate returns ERR_VERSION; application info, status and status-template parse
+ * failures and the status-gate return ERR_DATA; the retry gate returns ERR_RETRY; a
+ * cancelled PIN returns ERR_CANCEL; a closed or refused secure channel, a failed VERIFY status
+ * word and a failed signing sample return ERR_CRYPTO; a transport failure returns ERR_TXRX.
+ */
+static app_err_t expected_error(enum scenario m) {
+  switch (m) {
+    case BAD_IDENTITY:
+    case BAD_SIGNER:
+      return ERR_MISMATCH;
+    case UNSUPPORTED_VERSION:
+    case UNINITIALIZED_CARD:
+      return ERR_VERSION;
+    case UNSUPPORTED_STATUS:
+    case APP_INFO_PARSE:
+    case STATUS_PARSE:
+    case MALFORMED_PIN:
+      return ERR_DATA;
+    case LOW_RETRIES:
+      return ERR_RETRY;
+    case CANCEL_PIN:
+      return ERR_CANCEL;
+    case STATUS_TRANSPORT:
+    case VERIFY_TRANSPORT:
+      return ERR_TXRX;
+    case BAD_HANDSHAKE:
+    case LOST_CHANNEL:
+    case WRONG_PIN:
+    case VERIFY_SW_6982:
+    case VERIFY_SW_6983:
+    case SIGN_FAILURE:
+    case DUPLICATE_R:
+      return ERR_CRYPTO;
+    default:
+      return ERR_OK;
+  }
 }
 
 static void run_case(enum scenario scenario) {
@@ -151,7 +249,7 @@ static void run_case(enum scenario scenario) {
   reply[99] = 0x00;
   sc_card_answer(reply, 100, 0);
 
-  unsigned expected_apdus = 1;
+  unsigned sent = 1;
 
   if (mode != BAD_IDENTITY) {
     uint8_t cert[98];
@@ -160,14 +258,33 @@ static void run_case(enum scenario scenario) {
     if (mode == BAD_SIGNER)
       cert[0] ^= 1;
 
-    size_t len = sc_card_app_info_v4(
-        reply, sizeof(reply), 0x0401, cert);
+    size_t len;
+
+    if (mode == UNINITIALIZED_CARD) {
+      len = uninitialized_info(reply, sizeof(reply));
+    } else if (mode == UNSUPPORTED_VERSION) {
+      len = sc_card_app_info_v4_full(
+          reply, sizeof(reply), 0x0300, cert,
+          APP_INFO_KEY_UID_LEN, APP_STATUS_INITIALIZED);
+    } else if (mode == UNSUPPORTED_STATUS) {
+      /* No APP_STATUS_INITIALIZED bit: the parser reports NOT_INITIALIZED. */
+      len = sc_card_app_info_v4_full(
+          reply, sizeof(reply), 0x0401, cert,
+          APP_INFO_KEY_UID_LEN, 0x00);
+    } else {
+      len = sc_card_app_info_v4_full(
+          reply, sizeof(reply), 0x0401, cert,
+          APP_INFO_KEY_UID_LEN, APP_STATUS_INITIALIZED);
+    }
+
+    if (mode == APP_INFO_PARSE)
+      reply[0] ^= 0x01; /* 0xa4 -> 0xa5: the application template is not a template */
 
     sc_card_answer(reply, len, 1);
-    expected_apdus = 2;
+    sent = 2;
   }
 
-  if (mode > BAD_SIGNER) {
+  if (!stops_at_signer(mode)) {
     hal_host_rng_seed(RNG_SEED);
     v2_card_draws(&card);
 
@@ -177,37 +294,51 @@ static void run_case(enum scenario scenario) {
         reply, sizeof(reply));
 
     sc_card_answer(reply, len, 2);
-    expected_apdus = 3;
+    sent = 3;
   }
 
-  if (mode > BAD_HANDSHAKE) {
-    uint8_t plain[32];
+  if (reaches_status(mode)) {
+    /* STATUS_TRANSPORT leaves the reply unqueued: the card never answers. */
+    if (mode != STATUS_TRANSPORT) {
+      uint8_t plain[32];
+      uint8_t retries = mode == LOW_RETRIES ? 1 :
+                        mode == TWO_RETRIES ? 2 : 3;
 
-    size_t len = sc_card_status_plain(
-        plain, mode == LOW_RETRIES ? 1 :
-               mode == TWO_RETRIES ? 2 : 3, 16);
+      size_t len = sc_card_status_plain(plain, retries, 16);
 
-    len = v2_card_reply(&card, plain, len, reply);
+      if (mode == STATUS_PARSE)
+        plain[0] = 0xa4; /* not the status template */
 
-    sc_card_answer(reply, len, 3);
-    expected_apdus = 4;
+      len = v2_card_reply(&card, plain, len, reply);
+
+      sc_card_answer(reply, len, 3);
+    }
+
+    sent = 4;
   }
 
-  if (mode >= WRONG_PIN) {
-    const uint8_t plain[2] = {
-        mode == WRONG_PIN ? 0x63 : 0x90,
-        mode == WRONG_PIN ? 0xc2 : 0x00
-    };
-
+  if (sends_verify(mode)) {
     v2_card_expect_command(
         &card, 0x20, 0, 0, PIN, sizeof(PIN),
         expected_pin, &expected_pin_len);
 
-    size_t len = v2_card_reply(
-        &card, plain, sizeof(plain), reply);
+    if (mode != VERIFY_TRANSPORT) {
+      const uint8_t plain[2] = {
+          mode == WRONG_PIN ? 0x63 :
+          mode == VERIFY_SW_6982 ? 0x69 :
+          mode == VERIFY_SW_6983 ? 0x69 : 0x90,
+          mode == WRONG_PIN ? 0xc2 :
+          mode == VERIFY_SW_6982 ? 0x82 :
+          mode == VERIFY_SW_6983 ? 0x83 : 0x00
+      };
 
-    sc_card_answer(reply, len, 4);
-    expected_apdus = 5;
+      size_t len = v2_card_reply(
+          &card, plain, sizeof(plain), reply);
+
+      sc_card_answer(reply, len, 4);
+    }
+
+    sent = 5;
   }
 
   uint8_t signatures[RG_SAMPLE_COUNT][64];
@@ -223,14 +354,14 @@ static void run_case(enum scenario scenario) {
   TEST_ASSERT_FALSE(kc.ch.open);
 
   TEST_ASSERT_EQUAL_UINT(
-      mode >= CANCEL_PIN ? 1 : 0, prompts);
+      reads_pin(mode) ? 1 : 0, prompts);
 
   assert_select(0, rg_hybrid_identity_aid);
 
   if (mode != BAD_IDENTITY)
     assert_select(1, rg_hybrid_signer_aid);
 
-  sc_card_assert_no_apdu(expected_apdus);
+  sc_card_assert_no_apdu(sent);
 
   if (expected_pin_len) {
     uint8_t apdu[256];
@@ -254,7 +385,7 @@ static void run_case(enum scenario scenario) {
     for (unsigned i = 0; i < 3; ++i)
       TEST_ASSERT_EQUAL_UINT8(i + 1, signatures[i][0]);
   } else {
-    TEST_ASSERT_NOT_EQUAL(ERR_OK, rc);
+    TEST_ASSERT_EQUAL_INT(expected_error(mode), rc);
     TEST_ASSERT_EQUAL_MEMORY(
         zero, signatures, sizeof(signatures));
 
@@ -273,8 +404,32 @@ static void test_bad_signer(void) {
   run_case(BAD_SIGNER);
 }
 
+static void test_unsupported_version(void) {
+  run_case(UNSUPPORTED_VERSION);
+}
+
+static void test_uninitialized_card(void) {
+  run_case(UNINITIALIZED_CARD);
+}
+
+static void test_unsupported_status(void) {
+  run_case(UNSUPPORTED_STATUS);
+}
+
+static void test_app_info_parse_failure(void) {
+  run_case(APP_INFO_PARSE);
+}
+
 static void test_bad_handshake(void) {
   run_case(BAD_HANDSHAKE);
+}
+
+static void test_status_transport_failure(void) {
+  run_case(STATUS_TRANSPORT);
+}
+
+static void test_status_parse_failure(void) {
+  run_case(STATUS_PARSE);
 }
 
 static void test_low_retries(void) {
@@ -295,6 +450,18 @@ static void test_lost_channel(void) {
 
 static void test_wrong_pin(void) {
   run_case(WRONG_PIN);
+}
+
+static void test_verify_status_6982(void) {
+  run_case(VERIFY_SW_6982);
+}
+
+static void test_verify_status_6983(void) {
+  run_case(VERIFY_SW_6983);
+}
+
+static void test_verify_transport_failure(void) {
+  run_case(VERIFY_TRANSPORT);
 }
 
 static void test_sign_failure(void) {
@@ -318,12 +485,21 @@ int main(void) {
 
   RUN_TEST(test_bad_identity);
   RUN_TEST(test_bad_signer);
+  RUN_TEST(test_unsupported_version);
+  RUN_TEST(test_uninitialized_card);
+  RUN_TEST(test_unsupported_status);
+  RUN_TEST(test_app_info_parse_failure);
   RUN_TEST(test_bad_handshake);
+  RUN_TEST(test_status_transport_failure);
+  RUN_TEST(test_status_parse_failure);
   RUN_TEST(test_low_retries);
   RUN_TEST(test_cancel_pin);
   RUN_TEST(test_malformed_pin);
   RUN_TEST(test_lost_channel);
   RUN_TEST(test_wrong_pin);
+  RUN_TEST(test_verify_status_6982);
+  RUN_TEST(test_verify_status_6983);
+  RUN_TEST(test_verify_transport_failure);
   RUN_TEST(test_sign_failure);
   RUN_TEST(test_duplicate_commitment);
   RUN_TEST(test_two_retries);

@@ -1478,7 +1478,7 @@ static void test_rg_initialized_wallet_requires_reactivation(void) {
   sc_card_assert_no_apdu(5);
 }
 
-static void test_rg_failed_pin_clears_stale_eligibility(void) {
+static void test_rg_failed_pin_leaves_no_eligibility(void) {
   static const uint8_t pin[KEYCARD_PIN_LEN] = {
       '7', '8', '9', '0', '1', '2'
   };
@@ -1488,7 +1488,7 @@ static void test_rg_failed_pin_clears_stale_eligibility(void) {
   TEST_ASSERT_EQUAL_INT(
       ERR_OK, scv2_whitelist_add(v2.cert));
 
-  /* Model stale state from a previous eligible session. */
+  /* Eligibility must not survive a failed PIN, whatever state a previous session left behind. */
   kc.ch.rg_wallet_eligible = 1;
 
   rg_queue_v4_wallet(true);
@@ -1606,7 +1606,7 @@ int main(void) {
   RUN_TEST(test_rg_legacy_wallet_remains_ineligible);
   RUN_TEST(test_rg_untrusted_wallet_remains_ineligible);
   RUN_TEST(test_rg_initialized_wallet_requires_reactivation);
-  RUN_TEST(test_rg_failed_pin_clears_stale_eligibility);
+  RUN_TEST(test_rg_failed_pin_leaves_no_eligibility);
 #endif
 
   return UNITY_END();
