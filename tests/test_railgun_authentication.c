@@ -97,9 +97,9 @@ void tearDown(void) {}
  */
 app_err_t keycard_railgun_reference_candidate(
     keycard_t *keycard,
-    const uint8_t *expected_a,
-    const uint8_t *message,
-    uint8_t *signature) {
+    const uint8_t expected_a[65],
+    const uint8_t message[32],
+    uint8_t signature[64]) {
 
   (void)expected_a;
   (void)message;
