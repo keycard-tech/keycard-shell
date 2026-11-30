@@ -435,6 +435,11 @@ shellos_test(ecdsa_curve LIBS app_crypto)
 shellos_test(keycard_signature LIBS app_crypto app_keycard)
 shellos_test(keycard_cmdset LIBS app_keycard_cmdset app_iso7816 app_aes app_crypto app_keys app_pairing app_storage)
 shellos_test(secure_channel_v2 LIBS app_keycard_cmdset app_iso7816 app_aes app_crypto app_keys app_pairing app_storage)
+
+target_sources(test_secure_channel_v2 PRIVATE
+    ${SHELLOS_ROOT}/app/keycard/keycard_railgun_reference.c
+    ${SHELLOS_ROOT}/app/crypto/railgun_reference/railgun_reference_signer.c)
+
 shellos_test(secure_channel_v1 LIBS app_keycard_cmdset app_iso7816 app_aes app_crypto app_keys app_pairing app_storage)
 shellos_test(keycard_activate LIBS app_keycard app_keycard_cmdset app_settings ui_seam app_iso7816 app_aes app_crypto app_keys app_pairing app_storage)
 shellos_test(updater LIBS app_core app_keycard app_keycard_cmdset app_settings ui_seam app_iso7816 app_aes app_crypto app_util app_keys app_pairing app_storage app_multisig app_bitcoin app_ethereum app_ur zcbor)

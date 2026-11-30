@@ -416,6 +416,190 @@ void test_closing_zeroes_the_session(void) {
   TEST_ASSERT_EQUAL_MEMORY(zero, &kc.ch.v2, sizeof(kc.ch.v2));
 }
 
+#include "keycard/keycard_railgun_reference.h"
+#include "vectors/railgun_physical_replay.h"
+
+static void rg_queue(
+    const uint8_t *data, size_t size,
+    uint8_t seq, uint8_t nonce[SCV2_NONCE_SIZE],
+    int corrupt_tag) {
+
+  uint8_t plain[67], reply[256];
+
+  TEST_ASSERT_TRUE(size <= 65);
+
+  memcpy(nonce, model.nonce, SCV2_NONCE_SIZE);
+  memcpy(plain, data, size);
+  plain[size] = 0x90;
+  plain[size + 1] = 0;
+
+  size_t n = v2_card_reply(
+      &model, plain, size + 2, reply);
+
+  if (corrupt_tag)
+    reply[0] ^= 1;
+
+  sc_card_answer(reply, n, seq);
+}
+
+static void rg_assert_command(
+    unsigned index,
+    const uint8_t nonce[SCV2_NONCE_SIZE],
+    uint8_t ins,
+    const uint8_t *data, size_t size) {
+
+  uint8_t sealed[128], inner[64];
+
+  size_t len = sc_card_apdu(
+      index, sealed, sizeof(sealed));
+
+  TEST_ASSERT_EQUAL_UINT(
+      6 + 5 + size + CCM_TAG_SIZE, len);
+
+  TEST_ASSERT_EQUAL_UINT8(0x80, sealed[0]);
+  TEST_ASSERT_EQUAL_UINT8(0x18, sealed[1]);
+
+  TEST_ASSERT_TRUE(aes128_ccm_decrypt(
+      model.h2c, nonce, sealed + 5,
+      sealed[4], inner));
+
+  const uint8_t header[5] = {
+      0x80, ins, 0, 0, (uint8_t)size
+  };
+
+  TEST_ASSERT_EQUAL_MEMORY(header, inner, 5);
+
+  if (size)
+    TEST_ASSERT_EQUAL_MEMORY(data, inner + 5, size);
+}
+
+static void rg_exercise(unsigned index, unsigned fault) {
+  const rg_fixture_t *f = &rg_fixtures[index];
+
+  uint8_t answer[256];
+  uint8_t nonce[3][SCV2_NONCE_SIZE];
+  uint8_t candidate[64];
+
+  uint8_t bad_a[65], bad_r[65];
+
+  memcpy(bad_a, f->a, sizeof(bad_a));
+  memcpy(bad_r, f->r, sizeof(bad_r));
+
+  bad_a[64] ^= 1;
+  bad_r[0] = 0x02;
+
+  handshake_draws();
+
+  size_t n = v2_card_open_answer(
+      &model, model.id_priv, answer, sizeof(answer));
+
+  sc_card_activate(&kc.sc);
+  sc_card_answer(answer, n, 0);
+
+  rg_queue(fault == 1 ? bad_a : f->a,
+           65, 1, nonce[0], 0);
+
+  if (fault != 1) {
+    rg_queue(fault == 2 ? bad_r : (fault == 6 ? rg_torsion_r : f->r),
+             fault == 4 ? 64 : 65,
+             2, nonce[1], 0);
+
+    if (fault != 2 && fault != 4 && fault != 6) {
+      rg_queue(fault == 5 ? rg_altered_s : f->scalar, 32, 3, nonce[2],
+               fault == 3);
+    }
+  }
+
+  hal_host_rng_seed(RNG_SEED);
+
+  TEST_ASSERT_EQUAL_INT(ERR_OK,
+      securechannel_open(
+          &kc.ch, &kc.sc, &kc.apdu,
+          SC_V2, model.cert));
+
+  hal_host_sc_sent_clear();
+
+  memset(candidate, 0xff, sizeof(candidate));
+
+  app_err_t rc = keycard_railgun_reference_candidate(
+      &kc, f->a, f->message, candidate);
+
+  rg_assert_command(0, nonce[0], 0xB1, NULL, 0);
+
+  if (fault != 1)
+    rg_assert_command(1, nonce[1], 0xB2, NULL, 0);
+
+  if (fault == 0 || fault == 3 || fault == 5)
+    rg_assert_command(
+        2, nonce[2], 0xB3, f->challenge, 32);
+
+  if (fault == 0) {
+    TEST_ASSERT_EQUAL_INT(ERR_OK, rc);
+    TEST_ASSERT_EQUAL_MEMORY(
+        f->signature, candidate, 64);
+    sc_card_assert_no_apdu(3);
+  } else {
+    const uint8_t zero[64] = {0};
+
+    TEST_ASSERT_NOT_EQUAL(ERR_OK, rc);
+    TEST_ASSERT_EQUAL_MEMORY(zero, candidate, 64);
+    TEST_ASSERT_EQUAL_UINT8(0, kc.ch.open);
+
+    sc_card_assert_no_apdu(
+        fault == 1 ? 1 :
+        (fault == 3 || fault == 5) ? 3 : 2);
+  }
+}
+
+static void rg_fixture_one(void) { rg_exercise(0, 0); }
+static void rg_fixture_two(void) { rg_exercise(1, 0); }
+static void rg_fixture_three(void) { rg_exercise(2, 0); }
+
+static void rg_wrong_key(void) { rg_exercise(0, 1); }
+static void rg_invalid_commitment(void) { rg_exercise(0, 2); }
+static void rg_tampered_response(void) { rg_exercise(0, 3); }
+static void rg_short_commitment(void) { rg_exercise(0, 4); }
+
+static void rg_closed_channel(void) {
+  uint8_t candidate[64];
+  const uint8_t zero[64] = {0};
+
+  memset(candidate, 0xff, sizeof(candidate));
+
+  TEST_ASSERT_EQUAL_INT(
+      ERR_CRYPTO,
+      keycard_railgun_reference_candidate(
+          &kc, rg_fixtures[0].a,
+          rg_fixtures[0].message, candidate));
+
+  TEST_ASSERT_EQUAL_MEMORY(zero, candidate, 64);
+  TEST_ASSERT_EQUAL_UINT(0, hal_host_sc_sent_len());
+}
+
+static void rg_v1_refused(void) {
+  uint8_t candidate[64];
+
+  kc.ch.open = 1;
+  kc.ch.version = SC_V1;
+
+  TEST_ASSERT_EQUAL_INT(
+      ERR_CRYPTO,
+      keycard_railgun_reference_candidate(
+          &kc, rg_fixtures[0].a,
+          rg_fixtures[0].message, candidate));
+
+  TEST_ASSERT_EQUAL_UINT(0, hal_host_sc_sent_len());
+}
+
+
+static void rg_authenticated_wrong_scalar(void) {
+  rg_exercise(0, 5);
+}
+
+static void rg_non_subgroup_commitment(void) {
+  rg_exercise(0, 6);
+}
+
 int main(void) {
   UNITY_BEGIN();
 
@@ -430,5 +614,16 @@ int main(void) {
   RUN_TEST(test_the_card_refusing_the_security_condition_closes_the_exchange);
   RUN_TEST(test_closing_zeroes_the_session);
 
+  RUN_TEST(rg_fixture_one);
+  RUN_TEST(rg_fixture_two);
+  RUN_TEST(rg_fixture_three);
+  RUN_TEST(rg_wrong_key);
+  RUN_TEST(rg_invalid_commitment);
+  RUN_TEST(rg_tampered_response);
+  RUN_TEST(rg_short_commitment);
+  RUN_TEST(rg_closed_channel);
+  RUN_TEST(rg_v1_refused);
+  RUN_TEST(rg_authenticated_wrong_scalar);
+  RUN_TEST(rg_non_subgroup_commitment);
   return UNITY_END();
 }
