@@ -903,28 +903,24 @@ void core_addresses_verify() {
 }
 
 core_evt_t core_wait_event(uint32_t timeout, uint8_t accept_usb) {
-  uint32_t events;
+  for (;;) {
+    uint32_t events;
 
-  BaseType_t res = pdFAIL;
-  res = xTaskNotifyWaitIndexed(CORE_EVENT_IDX, 0, UINT32_MAX, &events, timeout);
+    if (xTaskNotifyWaitIndexed(CORE_EVENT_IDX, 0, UINT32_MAX, &events, timeout) != pdPASS) {
+      return CORE_EVT_NONE;
+    }
 
-  if (res != pdPASS) {
-    return CORE_EVT_NONE;
-  }
-
-  if (events & CORE_USB_EVT) {
-    if (accept_usb) {
-      return CORE_EVT_USB_CMD;
-    } else {
+    if (events & CORE_USB_EVT) {
+      if (accept_usb) {
+        return CORE_EVT_USB_CMD;
+      }
       core_usb_cancel();
     }
-  }
 
-  if (events & CORE_UI_EVT) {
-    return g_ui_cmd.result == ERR_OK ? CORE_EVT_UI_OK : CORE_EVT_UI_CANCELLED;
+    if (events & CORE_UI_EVT) {
+      return g_ui_cmd.result == ERR_OK ? CORE_EVT_UI_OK : CORE_EVT_UI_CANCELLED;
+    }
   }
-
-  return core_wait_event(timeout, accept_usb);
 }
 
 

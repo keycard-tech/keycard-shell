@@ -37,7 +37,7 @@
  * under test, not by a test that declined to run it.
  *
  * The segments are driven one core_usb_run() at a time, with the core's wait told to time out. Left
- * scripted to succeed with no event set, core_wait_event() recurses looking for one it recognises, so a
+ * scripted to succeed with no event set, core_wait_event() loops looking for one it recognises, so a
  * segmented command would re-dispatch the same segment forever.
  */
 
@@ -203,7 +203,7 @@ void setUp(void) {
   hal_host_reboots_clear();
 
   /* A core wait that times out, so one segment is dispatched per send(). Left to succeed with no
-   * event set, core_wait_event() recurses looking for one it recognises. */
+   * event set, core_wait_event() loops looking for one it recognises. */
   hal_host_notify_timeouts(CORE_EVENT_IDX, true);
 }
 
