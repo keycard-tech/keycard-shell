@@ -144,6 +144,40 @@ public-key-hash = #6.403(key-exp)
 witness-public-key-hash = #6.404(key-exp)
 taproot = #6.409(key-exp)
 
+multikey = {
+    threshold: uint8,
+    keys: [1*6 key-exp],
+}
+
+multisig = #6.406(multikey)
+sorted-multisig = #6.407(multikey)
+witness-multisig = #6.401(multisig)
+witness-sorted-multisig = #6.401(sorted-multisig)
+script-hash-multisig = #6.400(multisig)
+script-hash-sorted-multisig = #6.400(sorted-multisig)
+script-hash-witness-multisig = #6.400(witness-multisig)
+script-hash-witness-sorted-multisig = #6.400(witness-sorted-multisig)
+
+; Standalone UR:CRYPTO-OUTPUT payload (BCR-2020-010): any script expression,
+; single-key or multisig. The [1*6] bound above is the firmware's MULTISIG_MAX_KEYS.
+output-descriptor = (
+    script-hash /               ; sh
+    script-hash-wpkh /          ; sh(wpkh)
+    script-hash-wsh /           ; sh(wsh)
+    witness-script-hash /       ; wsh
+    public-key-hash /           ; pkh
+    witness-public-key-hash /   ; wpkh
+    taproot /                   ; tr
+    multisig /                  ; multi
+    sorted-multisig /           ; sortedmulti
+    witness-multisig /          ; wsh(multi)
+    witness-sorted-multisig /   ; wsh(sortedmulti)
+    script-hash-multisig /      ; sh(multi)
+    script-hash-sorted-multisig / ; sh(sortedmulti)
+    script-hash-witness-multisig / ; sh(wsh(multi))
+    script-hash-witness-sorted-multisig ; sh(wsh(sortedmulti))
+)
+
 threshold = 1
 
 script-bytes = bytes

@@ -62,6 +62,12 @@ app_err_t qrscan_deserialize(ur_t* ur) {
     } else {
       return ERR_DATA;
     }
+  } else if (g_ui_cmd.params.qrscan.type == UR_ANY_MULTISIG) {
+    if (ur->type == BYTES || ur->type == CRYPTO_OUTPUT) {
+      g_ui_cmd.params.qrscan.type = ur->type;
+    } else {
+      return ERR_DATA;
+    }
   } else if (ur->type != g_ui_cmd.params.qrscan.type) {
     return ERR_DATA;
   }
@@ -87,6 +93,9 @@ app_err_t qrscan_deserialize(ur_t* ur) {
     break;
   case BTC_SIGN_REQUEST:
     err = cbor_decode_btc_sign_request(ur->data, ur->data_len, g_ui_cmd.params.qrscan.out, NULL) == ZCBOR_SUCCESS ? ERR_OK : ERR_DATA;
+    break;
+  case CRYPTO_OUTPUT:
+    err = cbor_decode_output_descriptor(ur->data, ur->data_len, g_ui_cmd.params.qrscan.out, NULL) == ZCBOR_SUCCESS ? ERR_OK : ERR_DATA;
     break;
   case FS_DATA:
     data = g_ui_cmd.params.qrscan.out;

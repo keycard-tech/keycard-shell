@@ -82,6 +82,7 @@ typedef enum {
   FS_DATA,
   BTC_SIGN_REQUEST,
   CRYPTO_OUTPUT,
+  UR_ANY_MULTISIG = 253,
   UR_ANY_TX = 254,
   NO_UR = 255,
 } ur_type_t;

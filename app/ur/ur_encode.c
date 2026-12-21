@@ -55,12 +55,22 @@ static bool encode_script_hash_wsh(zcbor_state_t *state, const struct hd_key *in
 static bool encode_public_key_hash(zcbor_state_t *state, const struct hd_key *input);
 static bool encode_taproot(zcbor_state_t *state, const struct hd_key *input);
 static bool encode_crypto_output(zcbor_state_t *state, const struct crypto_output_r *input);
+static bool encode_multikey(zcbor_state_t *state, const struct multikey *input);
+static bool encode_multisig(zcbor_state_t *state, const struct multikey *input);
+static bool encode_sorted_multisig(zcbor_state_t *state, const struct multikey *input);
+static bool encode_witness_multisig(zcbor_state_t *state, const struct multikey *input);
+static bool encode_witness_sorted_multisig(zcbor_state_t *state, const struct multikey *input);
+static bool encode_script_hash_multisig(zcbor_state_t *state, const struct multikey *input);
+static bool encode_script_hash_sorted_multisig(zcbor_state_t *state, const struct multikey *input);
+static bool encode_script_hash_witness_multisig(zcbor_state_t *state, const struct multikey *input);
+static bool encode_script_hash_witness_sorted_multisig(zcbor_state_t *state, const struct multikey *input);
 static bool encode_btc_signature(zcbor_state_t *state, const struct btc_signature *input);
 static bool encode_btc_sign_request(zcbor_state_t *state, const struct btc_sign_request *input);
 static bool encode_tagged_psbt(zcbor_state_t *state, const struct zcbor_string *input);
 static bool encode_psbt(zcbor_state_t *state, const struct zcbor_string *input);
 static bool encode_dev_auth(zcbor_state_t *state, const struct dev_auth *input);
 static bool encode_ur_part(zcbor_state_t *state, const struct ur_part *input);
+static bool encode_output_descriptor(zcbor_state_t *state, const struct output_descriptor_r *input);
 static bool encode_crypto_account(zcbor_state_t *state, const struct crypto_account *input);
 static bool encode_crypto_multi_accounts(zcbor_state_t *state, const struct crypto_multi_accounts *input);
 static bool encode_hd_key(zcbor_state_t *state, const struct hd_key *input);
@@ -799,6 +809,171 @@ static bool encode_crypto_output(
 	return tmp_result;
 }
 
+static bool encode_multikey(
+		zcbor_state_t *state, const struct multikey *input)
+{
+	zcbor_log("%s\r\n", __func__);
+
+	bool tmp_result = (((zcbor_map_start_encode(state, 2) && (((((zcbor_uint32_put(state, (1))))
+	&& ((((((*input).multikey_threshold <= UINT8_MAX)) || (zcbor_error(state, ZCBOR_ERR_WRONG_RANGE), false))) || (zcbor_error(state, ZCBOR_ERR_WRONG_RANGE), false))
+	&& (zcbor_uint32_encode(state, (&(*input).multikey_threshold))))
+	&& (((zcbor_uint32_put(state, (2))))
+	&& (zcbor_list_start_encode(state, 6) && ((zcbor_multi_encode_minmax(1, 6, &(*input).multikey_keys_key_exp_m_count, (zcbor_encoder_t *)encode_key_exp, state, (&(*input).multikey_keys_key_exp_m), sizeof(struct hd_key))) || (zcbor_list_map_end_force_encode(state), false)) && zcbor_list_end_encode(state, 6)))) || (zcbor_list_map_end_force_encode(state), false)) && zcbor_map_end_encode(state, 2))));
+
+	if (!tmp_result) {
+		zcbor_trace_file(state);
+		zcbor_log("%s error: %s\r\n", __func__, zcbor_error_str(zcbor_peek_error(state)));
+	} else {
+		zcbor_log("%s success\r\n", __func__);
+	}
+
+	return tmp_result;
+}
+
+static bool encode_multisig(
+		zcbor_state_t *state, const struct multikey *input)
+{
+	zcbor_log("%s\r\n", __func__);
+
+	bool tmp_result = ((zcbor_tag_put(state, 406)
+	&& (encode_multikey(state, (&(*input))))));
+
+	if (!tmp_result) {
+		zcbor_trace_file(state);
+		zcbor_log("%s error: %s\r\n", __func__, zcbor_error_str(zcbor_peek_error(state)));
+	} else {
+		zcbor_log("%s success\r\n", __func__);
+	}
+
+	return tmp_result;
+}
+
+static bool encode_sorted_multisig(
+		zcbor_state_t *state, const struct multikey *input)
+{
+	zcbor_log("%s\r\n", __func__);
+
+	bool tmp_result = ((zcbor_tag_put(state, 407)
+	&& (encode_multikey(state, (&(*input))))));
+
+	if (!tmp_result) {
+		zcbor_trace_file(state);
+		zcbor_log("%s error: %s\r\n", __func__, zcbor_error_str(zcbor_peek_error(state)));
+	} else {
+		zcbor_log("%s success\r\n", __func__);
+	}
+
+	return tmp_result;
+}
+
+static bool encode_witness_multisig(
+		zcbor_state_t *state, const struct multikey *input)
+{
+	zcbor_log("%s\r\n", __func__);
+
+	bool tmp_result = ((zcbor_tag_put(state, 401)
+	&& (encode_multisig(state, (&(*input))))));
+
+	if (!tmp_result) {
+		zcbor_trace_file(state);
+		zcbor_log("%s error: %s\r\n", __func__, zcbor_error_str(zcbor_peek_error(state)));
+	} else {
+		zcbor_log("%s success\r\n", __func__);
+	}
+
+	return tmp_result;
+}
+
+static bool encode_witness_sorted_multisig(
+		zcbor_state_t *state, const struct multikey *input)
+{
+	zcbor_log("%s\r\n", __func__);
+
+	bool tmp_result = ((zcbor_tag_put(state, 401)
+	&& (encode_sorted_multisig(state, (&(*input))))));
+
+	if (!tmp_result) {
+		zcbor_trace_file(state);
+		zcbor_log("%s error: %s\r\n", __func__, zcbor_error_str(zcbor_peek_error(state)));
+	} else {
+		zcbor_log("%s success\r\n", __func__);
+	}
+
+	return tmp_result;
+}
+
+static bool encode_script_hash_multisig(
+		zcbor_state_t *state, const struct multikey *input)
+{
+	zcbor_log("%s\r\n", __func__);
+
+	bool tmp_result = ((zcbor_tag_put(state, 400)
+	&& (encode_multisig(state, (&(*input))))));
+
+	if (!tmp_result) {
+		zcbor_trace_file(state);
+		zcbor_log("%s error: %s\r\n", __func__, zcbor_error_str(zcbor_peek_error(state)));
+	} else {
+		zcbor_log("%s success\r\n", __func__);
+	}
+
+	return tmp_result;
+}
+
+static bool encode_script_hash_sorted_multisig(
+		zcbor_state_t *state, const struct multikey *input)
+{
+	zcbor_log("%s\r\n", __func__);
+
+	bool tmp_result = ((zcbor_tag_put(state, 400)
+	&& (encode_sorted_multisig(state, (&(*input))))));
+
+	if (!tmp_result) {
+		zcbor_trace_file(state);
+		zcbor_log("%s error: %s\r\n", __func__, zcbor_error_str(zcbor_peek_error(state)));
+	} else {
+		zcbor_log("%s success\r\n", __func__);
+	}
+
+	return tmp_result;
+}
+
+static bool encode_script_hash_witness_multisig(
+		zcbor_state_t *state, const struct multikey *input)
+{
+	zcbor_log("%s\r\n", __func__);
+
+	bool tmp_result = ((zcbor_tag_put(state, 400)
+	&& (encode_witness_multisig(state, (&(*input))))));
+
+	if (!tmp_result) {
+		zcbor_trace_file(state);
+		zcbor_log("%s error: %s\r\n", __func__, zcbor_error_str(zcbor_peek_error(state)));
+	} else {
+		zcbor_log("%s success\r\n", __func__);
+	}
+
+	return tmp_result;
+}
+
+static bool encode_script_hash_witness_sorted_multisig(
+		zcbor_state_t *state, const struct multikey *input)
+{
+	zcbor_log("%s\r\n", __func__);
+
+	bool tmp_result = ((zcbor_tag_put(state, 400)
+	&& (encode_witness_sorted_multisig(state, (&(*input))))));
+
+	if (!tmp_result) {
+		zcbor_trace_file(state);
+		zcbor_log("%s error: %s\r\n", __func__, zcbor_error_str(zcbor_peek_error(state)));
+	} else {
+		zcbor_log("%s success\r\n", __func__);
+	}
+
+	return tmp_result;
+}
+
 static bool encode_btc_signature(
 		zcbor_state_t *state, const struct btc_signature *input)
 {
@@ -918,6 +1093,38 @@ static bool encode_ur_part(
 	&& (((((((*input).ur_part_checksum <= UINT32_MAX)) || (zcbor_error(state, ZCBOR_ERR_WRONG_RANGE), false))) || (zcbor_error(state, ZCBOR_ERR_WRONG_RANGE), false))
 	&& (zcbor_uint32_encode(state, (&(*input).ur_part_checksum))))
 	&& ((zcbor_bstr_encode(state, (&(*input).ur_part_data))))) || (zcbor_list_map_end_force_encode(state), false)) && zcbor_list_end_encode(state, 5))));
+
+	if (!tmp_result) {
+		zcbor_trace_file(state);
+		zcbor_log("%s error: %s\r\n", __func__, zcbor_error_str(zcbor_peek_error(state)));
+	} else {
+		zcbor_log("%s success\r\n", __func__);
+	}
+
+	return tmp_result;
+}
+
+static bool encode_output_descriptor(
+		zcbor_state_t *state, const struct output_descriptor_r *input)
+{
+	zcbor_log("%s\r\n", __func__);
+
+	bool tmp_result = (((((*input).output_descriptor_choice == output_descriptor_script_hash_m_c) ? ((encode_script_hash(state, (&(*input).output_descriptor_script_hash_m))))
+	: (((*input).output_descriptor_choice == output_descriptor_script_hash_wpkh_m_c) ? ((encode_script_hash_wpkh(state, (&(*input).output_descriptor_script_hash_wpkh_m))))
+	: (((*input).output_descriptor_choice == output_descriptor_script_hash_wsh_m_c) ? ((encode_script_hash_wsh(state, (&(*input).output_descriptor_script_hash_wsh_m))))
+	: (((*input).output_descriptor_choice == output_descriptor_witness_script_hash_m_c) ? ((encode_witness_script_hash(state, (&(*input).output_descriptor_witness_script_hash_m))))
+	: (((*input).output_descriptor_choice == output_descriptor_public_key_hash_m_c) ? ((encode_public_key_hash(state, (&(*input).output_descriptor_public_key_hash_m))))
+	: (((*input).output_descriptor_choice == output_descriptor_witness_public_key_hash_m_c) ? ((encode_witness_public_key_hash(state, (&(*input).output_descriptor_witness_public_key_hash_m))))
+	: (((*input).output_descriptor_choice == output_descriptor_taproot_m_c) ? ((encode_taproot(state, (&(*input).output_descriptor_taproot_m))))
+	: (((*input).output_descriptor_choice == output_descriptor_multisig_m_c) ? ((encode_multisig(state, (&(*input).output_descriptor_multisig_m))))
+	: (((*input).output_descriptor_choice == output_descriptor_sorted_multisig_m_c) ? ((encode_sorted_multisig(state, (&(*input).output_descriptor_sorted_multisig_m))))
+	: (((*input).output_descriptor_choice == output_descriptor_witness_multisig_m_c) ? ((encode_witness_multisig(state, (&(*input).output_descriptor_witness_multisig_m))))
+	: (((*input).output_descriptor_choice == output_descriptor_witness_sorted_multisig_m_c) ? ((encode_witness_sorted_multisig(state, (&(*input).output_descriptor_witness_sorted_multisig_m))))
+	: (((*input).output_descriptor_choice == output_descriptor_script_hash_multisig_m_c) ? ((encode_script_hash_multisig(state, (&(*input).output_descriptor_script_hash_multisig_m))))
+	: (((*input).output_descriptor_choice == output_descriptor_script_hash_sorted_multisig_m_c) ? ((encode_script_hash_sorted_multisig(state, (&(*input).output_descriptor_script_hash_sorted_multisig_m))))
+	: (((*input).output_descriptor_choice == output_descriptor_script_hash_witness_multisig_m_c) ? ((encode_script_hash_witness_multisig(state, (&(*input).output_descriptor_script_hash_witness_multisig_m))))
+	: (((*input).output_descriptor_choice == output_descriptor_script_hash_witness_sorted_multisig_m_c) ? ((encode_script_hash_witness_sorted_multisig(state, (&(*input).output_descriptor_script_hash_witness_sorted_multisig_m))))
+	: false)))))))))))))))));
 
 	if (!tmp_result) {
 		zcbor_trace_file(state);
@@ -1117,6 +1324,18 @@ int cbor_encode_crypto_account(
 
 	return zcbor_entry_function(payload, payload_len, (void *)input, payload_len_out, states,
 		(zcbor_decoder_t *)encode_crypto_account, sizeof(states) / sizeof(zcbor_state_t), 1);
+}
+
+
+int cbor_encode_output_descriptor(
+		uint8_t *payload, size_t payload_len,
+		const struct output_descriptor_r *input,
+		size_t *payload_len_out)
+{
+	zcbor_state_t states[8];
+
+	return zcbor_entry_function(payload, payload_len, (void *)input, payload_len_out, states,
+		(zcbor_decoder_t *)encode_output_descriptor, sizeof(states) / sizeof(zcbor_state_t), 1);
 }
 
 

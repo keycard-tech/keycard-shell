@@ -42,6 +42,14 @@ typedef struct {
 /* Parse a Coldcard/Sparrow multisig setup text file (from a QR scan). */
 app_err_t multisig_parse_text(const char* text, size_t len, multisig_t* out);
 
+struct output_descriptor_r;
+
+/* Build a descriptor from a decoded UR:CRYPTO-OUTPUT script expression (BCR-2020-010,
+ * the form wallets put on a QR). Only sortedmulti under sh, wsh or sh(wsh) is accepted:
+ * derivation orders the cosigner keys BIP-67 style, so an unsorted multi() could yield
+ * an address the descriptor does not describe, and single-key scripts are not a quorum. */
+app_err_t multisig_parse_output(const struct output_descriptor_r* desc, multisig_t* out);
+
 /* Compact binary serialization of the descriptor (plaintext for the store). */
 app_err_t multisig_serialize(const multisig_t* d, uint8_t* out, size_t cap, size_t* out_len);
 app_err_t multisig_deserialize(const uint8_t* data, size_t len, multisig_t* out);

@@ -113,25 +113,47 @@ static bool multisig_pick(multisig_crypto_t* m, multisig_t* out) {
 void core_multisig_import() {
   multisig_crypto_t m;
   multisig_t d;
-  struct zcbor_string desc;
+
+  union {
+    struct zcbor_string text;
+    struct output_descriptor_r output;
+  } scan;
 
   if (multisig_session_open(&m) != ERR_OK) {
     ui_card_transport_error();
     return;
   }
 
-  if (ui_qrscan(BYTES, &desc) != CORE_EVT_UI_OK) {
+  ur_type_t type;
+  if (ui_qrscan_multisig(&type, &scan) != CORE_EVT_UI_OK) {
     multisig_crypto_wipe(&m);
     return;
   }
 
-  if (multisig_parse_text((const char*) desc.value, desc.len, &d) != ERR_OK) {
-    ui_info(ICON_INFO_ERROR, LSTR(MULTISIG_IMPORT_INVALID_MSG), LSTR(MULTISIG_IMPORT_INVALID_SUB), 0);
-    multisig_crypto_wipe(&m);
-    return;
+  const char* confirm_text;
+  size_t confirm_len;
+
+  if (type == CRYPTO_OUTPUT) {
+    if (multisig_parse_output(&scan.output, &d) != ERR_OK) {
+      ui_info(ICON_INFO_ERROR, LSTR(MULTISIG_IMPORT_INVALID_MSG), LSTR(MULTISIG_IMPORT_INVALID_SUB), 0);
+      multisig_crypto_wipe(&m);
+      return;
+    }
+    char* rendered = (char*) g_mem_heap;
+    multisig_to_text(&d, rendered, MEM_HEAP_SIZE);
+    confirm_text = rendered;
+    confirm_len = strlen(rendered);
+  } else {
+    if (multisig_parse_text((const char*) scan.text.value, scan.text.len, &d) != ERR_OK) {
+      ui_info(ICON_INFO_ERROR, LSTR(MULTISIG_IMPORT_INVALID_MSG), LSTR(MULTISIG_IMPORT_INVALID_SUB), 0);
+      multisig_crypto_wipe(&m);
+      return;
+    }
+    confirm_text = (const char*) scan.text.value;
+    confirm_len = scan.text.len;
   }
 
-  if (ui_display_paged_text(LSTR(MULTISIG_IMPORT_CONFIRM), (const char*) desc.value, desc.len) != CORE_EVT_UI_OK) {
+  if (ui_display_paged_text(LSTR(MULTISIG_IMPORT_CONFIRM), confirm_text, confirm_len) != CORE_EVT_UI_OK) {
     multisig_crypto_wipe(&m);
     return;
   }

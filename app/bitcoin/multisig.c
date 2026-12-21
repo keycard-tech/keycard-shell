@@ -12,6 +12,7 @@
 #include "crypto/secp256k1.h"
 #include "crypto/sha2.h"
 #include "crypto/util.h"
+#include "ur/ur_types.h"
 #include "hal.h"
 
 #define MULTISIG_OP_CHECKMULTISIG 0xae
@@ -214,6 +215,116 @@ app_err_t multisig_parse_text(const char* text, size_t len, multisig_t* out) {
   if (out->n == 0 || out->key_count != out->n || out->m == 0 || out->m > out->n) {
     return ERR_DATA;
   }
+
+  return ERR_OK;
+}
+
+/* The wallet's name: a UR:CRYPTO-OUTPUT carries none, and the names on its hdkeys
+ * name the cosigner wallets, one of them picked by the exporter's ordering. The hash
+ * of the nameless store serialization is the descriptor's fingerprint: stable for this
+ * wallet across every export, unique against every other. */
+static void _name_from_contents(const multisig_t* d, char* name) {
+  uint8_t ser[5 + MULTISIG_MAX_KEYS * (1 + MULTISIG_MAX_PATH_LEN * 4 + MULTISIG_FP_LEN + MULTISIG_XPUB_LEN)];
+  size_t len;
+  uint8_t h[SHA256_DIGEST_LENGTH];
+
+  multisig_serialize(d, ser, sizeof(ser), &len);
+  sha256_Raw(ser, len, h);
+
+  static const char PREFIX[] = "Multisig ";
+  memcpy(name, PREFIX, sizeof(PREFIX) - 1);
+  base16_encode(h, name + sizeof(PREFIX) - 1, 4);
+}
+
+static void _put_u32_be(uint8_t* p, uint32_t v) {
+  p[0] = (uint8_t) (v >> 24);
+  p[1] = (uint8_t) (v >> 16);
+  p[2] = (uint8_t) (v >> 8);
+  p[3] = (uint8_t) v;
+}
+
+static bool _key_from_hdkey(const struct hd_key* hd, multisig_key_t* key) {
+  if (hd->hd_key_is_private) return false;
+  if (hd->hd_key_key_data.len != PUBKEY_COMPRESSED_LEN) return false;
+  if (hd->hd_key_chain_code.len != BIP32_CHAINCODE_LEN) return false;
+
+  const struct crypto_keypath* origin = &hd->hd_key_origin;
+  if (!origin->crypto_keypath_source_fingerprint_present) return false;
+  const size_t components = origin->crypto_keypath_components_path_component_m_count;
+  if (components > MULTISIG_MAX_PATH_LEN) return false;
+
+  for (size_t i = 0; i < components; i++) {
+    const struct path_component* c = &origin->crypto_keypath_components_path_component_m[i];
+    if (!c->path_component_child_index_m_present) return false;
+    key->path[i] = c->path_component_child_index_m | (c->path_component_is_hardened_m ? 0x80000000 : 0);
+  }
+  key->path_len = (uint8_t) components;
+
+  const uint32_t mfp = origin->crypto_keypath_source_fingerprint.crypto_keypath_source_fingerprint;
+  _put_u32_be(key->fingerprint, mfp);
+
+  uint8_t depth = (uint8_t) components;
+  if (origin->crypto_keypath_depth_present) {
+    const uint32_t d = origin->crypto_keypath_depth.crypto_keypath_depth;
+    if (d > UINT8_MAX) return false;
+    depth = (uint8_t) d;
+  }
+
+  uint8_t* xpub = key->xpub;
+  xpub[0] = 0x04; /* BIP-32 mainnet public version */
+  xpub[1] = 0x88;
+  xpub[2] = 0xb2;
+  xpub[3] = 0x1e;
+  xpub[4] = depth;
+  _put_u32_be(&xpub[5], hd->hd_key_parent_fingerprint);
+  _put_u32_be(&xpub[9], components > 0 ? key->path[components - 1] : 0);
+  memcpy(&xpub[MULTISIG_XPUB_CHAIN], hd->hd_key_chain_code.value, BIP32_CHAINCODE_LEN);
+  memcpy(&xpub[MULTISIG_XPUB_KEY], hd->hd_key_key_data.value, PUBKEY_COMPRESSED_LEN);
+
+  return _xpub_key_is_point(xpub);
+}
+
+app_err_t multisig_parse_output(const struct output_descriptor_r* desc, multisig_t* out) {
+  const struct multikey* mk;
+  multisig_format_t format;
+
+  switch (desc->output_descriptor_choice) {
+  case output_descriptor_sorted_multisig_m_c:
+    mk = &desc->output_descriptor_sorted_multisig_m;
+    format = MULTISIG_FORMAT_P2SH;
+    break;
+  case output_descriptor_script_hash_sorted_multisig_m_c:
+    mk = &desc->output_descriptor_script_hash_sorted_multisig_m;
+    format = MULTISIG_FORMAT_P2SH;
+    break;
+  case output_descriptor_witness_sorted_multisig_m_c:
+    mk = &desc->output_descriptor_witness_sorted_multisig_m;
+    format = MULTISIG_FORMAT_P2WSH;
+    break;
+  case output_descriptor_script_hash_witness_sorted_multisig_m_c:
+    mk = &desc->output_descriptor_script_hash_witness_sorted_multisig_m;
+    format = MULTISIG_FORMAT_P2WSH_P2SH;
+    break;
+  default:
+    return ERR_DATA;
+  }
+
+  memset(out, 0, sizeof(*out));
+
+  const size_t n = mk->multikey_keys_key_exp_m_count;
+  const uint32_t m = mk->multikey_threshold;
+  if (n < 1 || n > MULTISIG_MAX_KEYS || m < 1 || m > n) return ERR_DATA;
+
+  out->format = format;
+  out->m = (uint8_t) m;
+  out->n = (uint8_t) n;
+  out->key_count = (uint8_t) n;
+
+  for (size_t i = 0; i < n; i++) {
+    if (!_key_from_hdkey(&mk->multikey_keys_key_exp_m[i], &out->keys[i])) return ERR_DATA;
+  }
+
+  _name_from_contents(out, out->name);
 
   return ERR_OK;
 }

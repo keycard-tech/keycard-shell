@@ -137,7 +137,7 @@ add_library(app_bitcoin STATIC
     ${SHELLOS_ROOT}/app/bitcoin/taproot.c
     ${SHELLOS_ROOT}/app/bitcoin/tx.c
 )
-target_include_directories(app_bitcoin PUBLIC ${SHELLOS_ROOT}/app ${CMAKE_CURRENT_SOURCE_DIR}/host)
+target_include_directories(app_bitcoin PUBLIC ${SHELLOS_ROOT}/app ${SHELLOS_ROOT}/zcbor ${CMAKE_CURRENT_SOURCE_DIR}/host)
 target_compile_options(app_bitcoin PRIVATE ${SHELLOS_COMMON_FLAGS})
 
 # The Ethereum transaction parser is what turns the bytes arriving over USB or from the camera
@@ -427,7 +427,7 @@ shellos_test(ur LIBS app_ur app_crypto)
 shellos_test(ur_decode LIBS app_ur app_crypto)
 shellos_test(ur_encode LIBS app_ur app_crypto)
 shellos_test(openpgp LIBS app_openpgp app_crypto)
-shellos_test(multisig LIBS app_bitcoin app_crypto)
+shellos_test(multisig LIBS app_bitcoin app_crypto app_ur zcbor)
 shellos_test(qrcode LIBS app_qrcode)
 shellos_test(tlv LIBS app_keycard)
 shellos_test(ecdsa_der LIBS app_crypto app_keycard)

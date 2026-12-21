@@ -268,6 +268,49 @@ struct crypto_account {
 	size_t crypto_account_output_descriptors_crypto_output_m_count;
 };
 
+struct multikey {
+	uint32_t multikey_threshold;
+	struct hd_key multikey_keys_key_exp_m[6];
+	size_t multikey_keys_key_exp_m_count;
+};
+
+struct output_descriptor_r {
+	union {
+		struct hd_key output_descriptor_script_hash_m;
+		struct hd_key output_descriptor_script_hash_wpkh_m;
+		struct hd_key output_descriptor_script_hash_wsh_m;
+		struct hd_key output_descriptor_witness_script_hash_m;
+		struct hd_key output_descriptor_public_key_hash_m;
+		struct hd_key output_descriptor_witness_public_key_hash_m;
+		struct hd_key output_descriptor_taproot_m;
+		struct multikey output_descriptor_multisig_m;
+		struct multikey output_descriptor_sorted_multisig_m;
+		struct multikey output_descriptor_witness_multisig_m;
+		struct multikey output_descriptor_witness_sorted_multisig_m;
+		struct multikey output_descriptor_script_hash_multisig_m;
+		struct multikey output_descriptor_script_hash_sorted_multisig_m;
+		struct multikey output_descriptor_script_hash_witness_multisig_m;
+		struct multikey output_descriptor_script_hash_witness_sorted_multisig_m;
+	};
+	enum {
+		output_descriptor_script_hash_m_c,
+		output_descriptor_script_hash_wpkh_m_c,
+		output_descriptor_script_hash_wsh_m_c,
+		output_descriptor_witness_script_hash_m_c,
+		output_descriptor_public_key_hash_m_c,
+		output_descriptor_witness_public_key_hash_m_c,
+		output_descriptor_taproot_m_c,
+		output_descriptor_multisig_m_c,
+		output_descriptor_sorted_multisig_m_c,
+		output_descriptor_witness_multisig_m_c,
+		output_descriptor_witness_sorted_multisig_m_c,
+		output_descriptor_script_hash_multisig_m_c,
+		output_descriptor_script_hash_sorted_multisig_m_c,
+		output_descriptor_script_hash_witness_multisig_m_c,
+		output_descriptor_script_hash_witness_sorted_multisig_m_c,
+	} output_descriptor_choice;
+};
+
 #ifdef __cplusplus
 }
 #endif

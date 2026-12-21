@@ -52,6 +52,12 @@ int cbor_decode_crypto_account(
 		size_t *payload_len_out);
 
 
+int cbor_decode_output_descriptor(
+		const uint8_t *payload, size_t payload_len,
+		struct output_descriptor_r *result,
+		size_t *payload_len_out);
+
+
 int cbor_decode_ur_part(
 		const uint8_t *payload, size_t payload_len,
 		struct ur_part *result,

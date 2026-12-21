@@ -1,15 +1,21 @@
 /* Multisig setup files: what arrives from a QR scan, what goes to the store, what goes back out as
  * a QR, and the address a descriptor produces. The accepted files are the one printed on
  * COLDCARD's format page and the exports Sparrow keeps as its own parser's fixtures, so the meaning
- * of each is somebody else's answer. */
+ * of each is somebody else's answer.
+ *
+ * The UR:CRYPTO-OUTPUT rows drive the same checks from the other wire format: the generated
+ * zcbor decoder reads the CBOR into a script expression and multisig_parse_output decides
+ * which script expressions are wallets. */
 #include <stdlib.h>
 #include <string.h>
 
 #include "bitcoin/multisig.h"
 #include "framework/test_util.h"
 #include "unity.h"
+#include "ur/ur_decode.h"
 #include "vectors/vectors_multisig.h"
 #include "vectors/vectors_multisig_derive.h"
+#include "vectors/vectors_multisig_output.h"
 
 /* Lowercase hex, the way the vectors spell fingerprints and xpubs. */
 static void to_hex(const uint8_t* data, size_t len, char* out, size_t cap) {
@@ -92,6 +98,63 @@ static void test_parse(void) {
     TEST_ASSERT_EQUAL_INT_MESSAGE(row->err, err, row->label);
     if (err == ERR_OK) {
       assert_descriptor(&parsed, row);
+    }
+  }
+}
+
+/* The same descriptor arriving as a UR:CRYPTO-OUTPUT: the generated decoder reads the CBOR,
+ * multisig_parse_output turns the script expressions that are quorums into wallets. The payload
+ * goes to the decoder at its exact length, as it comes off the camera buffer. */
+static void test_parse_output(void) {
+  for (size_t i = 0; i < MULTISIG_OUTPUT_CASE_COUNT; i++) {
+    const multisig_output_case_t* row = &MULTISIG_OUTPUT_CASES[i];
+
+    uint8_t cbor[1024];
+    size_t len = test_unhex(row->cbor_hex, cbor, sizeof(cbor));
+    TEST_ASSERT_TRUE_MESSAGE(len < sizeof(cbor), row->label);
+
+    struct output_descriptor_r desc;
+    memset(&desc, 0xA5, sizeof(desc));
+    const int decoded = cbor_decode_output_descriptor(cbor, len, &desc, NULL) == ZCBOR_SUCCESS;
+
+    TEST_ASSERT_EQUAL_INT_MESSAGE(row->decodes, decoded, row->label);
+    if (!row->decodes) {
+      continue;
+    }
+    TEST_ASSERT_EQUAL_INT_MESSAGE(row->choice, (int)desc.output_descriptor_choice, row->label);
+
+    const app_err_t err = multisig_parse_output(&desc, &parsed);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(row->err, err, row->label);
+    if (err != ERR_OK) {
+      continue;
+    }
+
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(row->name, parsed.name, row->label);
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(row->m, parsed.m, row->label);
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(row->n, parsed.n, row->label);
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(row->format, parsed.format, row->label);
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(row->n, parsed.key_count, row->label);
+
+    char hex[3 * MULTISIG_XPUB_LEN + 1];
+    for (uint8_t k = 0; k < parsed.key_count; k++) {
+      TEST_ASSERT_EQUAL_UINT8_MESSAGE(row->path_len[k], parsed.keys[k].path_len, row->label);
+      if (row->path_len[k] > 0) {
+        TEST_ASSERT_EQUAL_UINT32_ARRAY_MESSAGE(row->path[k], parsed.keys[k].path, row->path_len[k],
+                                               row->label);
+      }
+      to_hex(parsed.keys[k].fingerprint, MULTISIG_FP_LEN, hex, sizeof(hex));
+      TEST_ASSERT_EQUAL_STRING_LEN_MESSAGE(&row->fingerprints[k * 2 * MULTISIG_FP_LEN], hex,
+                                           2 * MULTISIG_FP_LEN, row->label);
+      to_hex(parsed.keys[k].xpub, MULTISIG_XPUB_LEN, hex, sizeof(hex));
+      TEST_ASSERT_EQUAL_STRING_LEN_MESSAGE(&row->xpubs[k * 2 * MULTISIG_XPUB_LEN], hex,
+                                           2 * MULTISIG_XPUB_LEN, row->label);
+    }
+
+    if (row->addr != NULL) {
+      char addr[MAX_ADDR_LEN];
+      TEST_ASSERT_EQUAL_INT_MESSAGE(ERR_OK, multisig_derive_address(&parsed, row->change, row->index, addr),
+                                    row->label);
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(row->addr, addr, row->label);
     }
   }
 }
@@ -370,6 +433,7 @@ static void test_derive_refuses_an_uncompressed_key(void) {
 int main(void) {
   UNITY_BEGIN();
   RUN_TEST(test_parse);
+  RUN_TEST(test_parse_output);
   RUN_TEST(test_serialize_roundtrip);
   RUN_TEST(test_deserialize_refuses_impossible_shapes);
   RUN_TEST(test_deserialize_refuses_a_key_that_is_not_a_point);
