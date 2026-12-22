@@ -1,5 +1,10 @@
 # Keycard Shell Dev Firmware
 
+## 1.5.4 (2026-11-12)
+
+* [eth] decode Safe MultiSend calls
+* [btc] support import of UR multisig output descriptors
+
 ## 1.5.3 (2026-11-12)
 
 * [btc] fixes in taproot psbt parsing
