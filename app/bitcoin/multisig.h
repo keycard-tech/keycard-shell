@@ -16,6 +16,9 @@
 #define MULTISIG_XPUB_KEY 45
 #define MULTISIG_FP_LEN 4
 
+/* Upper bound on what multisig_serialize writes; callers size their buffer with it. */
+#define MULTISIG_SER_MAX 768
+
 typedef enum {
   MULTISIG_FORMAT_P2SH = 0,
   MULTISIG_FORMAT_P2WSH_P2SH = 1,
@@ -62,5 +65,11 @@ bool multisig_has_fingerprint(const multisig_t* d, uint32_t mfp);
 
 /* Derive the multisig address at change/index for the descriptor's format. */
 app_err_t multisig_derive_address(const multisig_t* d, uint32_t change, uint32_t index, char addr[MAX_ADDR_LEN]);
+
+/* True if the scriptPubKey pays to this descriptor at change/index. The comparison is on the
+ * address, which commits to the script through hash160 or sha256, so equal addresses are an equal
+ * script for anything but a hash collision; it spares the caller the per-format script hashing. */
+bool multisig_matches_output(const multisig_t* d, const uint8_t* script, size_t script_len,
+                             uint32_t change, uint32_t index);
 
 #endif

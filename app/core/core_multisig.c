@@ -18,9 +18,8 @@
 #include "zcbor_common.h"
 
 #define MULTISIG_REF_MAX MULTISIG_MAX_KEYS
-#define MULTISIG_SER_MAX 768
 
-static app_err_t multisig_session_open(multisig_crypto_t* m) {
+app_err_t core_multisig_session_open(multisig_crypto_t* m) {
   SC_BUF(path_bytes, MULTISIG_EIP1581_PATH_BYTES);
   uint8_t root[MULTISIG_ROOT_LEN];
 
@@ -119,7 +118,7 @@ void core_multisig_import() {
     struct output_descriptor_r output;
   } scan;
 
-  if (multisig_session_open(&m) != ERR_OK) {
+  if (core_multisig_session_open(&m) != ERR_OK) {
     ui_card_transport_error();
     return;
   }
@@ -179,7 +178,7 @@ void core_multisig_browse() {
   multisig_crypto_t m;
   multisig_t desc;
 
-  if (multisig_session_open(&m) != ERR_OK) {
+  if (core_multisig_session_open(&m) != ERR_OK) {
     ui_card_transport_error();
     return;
   }
@@ -212,7 +211,7 @@ void core_multisig_export() {
   multisig_t desc;
   char* txt = (char*) g_mem_heap;
 
-  if (multisig_session_open(&m) != ERR_OK) {
+  if (core_multisig_session_open(&m) != ERR_OK) {
     ui_card_transport_error();
     return;
   }
@@ -242,7 +241,7 @@ void core_multisig_export() {
 void core_multisig_delete() {
   multisig_crypto_t m;
 
-  if (multisig_session_open(&m) != ERR_OK) {
+  if (core_multisig_session_open(&m) != ERR_OK) {
     ui_card_transport_error();
     return;
   }
@@ -293,7 +292,7 @@ void core_multisig_verify() {
   multisig_crypto_t m;
   multisig_t desc;
 
-  if (multisig_session_open(&m) != ERR_OK) {
+  if (core_multisig_session_open(&m) != ERR_OK) {
     ui_card_transport_error();
     return;
   }

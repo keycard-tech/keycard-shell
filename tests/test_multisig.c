@@ -10,6 +10,9 @@
 #include <string.h>
 
 #include "bitcoin/multisig.h"
+#include "common.h"
+#include "crypto/base58.h"
+#include "crypto/segwit_addr.h"
 #include "framework/test_util.h"
 #include "unity.h"
 #include "ur/ur_decode.h"
@@ -430,6 +433,114 @@ static void test_derive_refuses_an_uncompressed_key(void) {
   TEST_ASSERT_TRUE_MESSAGE(saw_six, "no six-cosigner row left in the derivation corpus");
 }
 
+/* The scriptPubKey a PSBT output would carry when paying to a vector's address. */
+static size_t scriptpubkey_for(const char* addr, uint8_t* script, size_t cap) {
+  if ((addr[0] == 'b') || (addr[0] == 'B')) {
+    int ver;
+    uint8_t prog[40];
+    size_t prog_len;
+    if (!segwit_addr_decode(&ver, prog, &prog_len, BTC_BECH32_HRP, addr) || (ver != 0) ||
+        (prog_len + 2 > cap)) {
+      return 0;
+    }
+    script[0] = 0x00;
+    script[1] = (uint8_t) prog_len;
+    memcpy(&script[2], prog, prog_len);
+    return prog_len + 2;
+  }
+
+  uint8_t decoded[32];
+  if ((cap < 23) || (base58_decode_check(addr, decoded, sizeof(decoded)) != 21)) {
+    return 0;
+  }
+  script[0] = 0xa9;
+  script[1] = 0x14;
+  memcpy(&script[2], &decoded[1], 20);
+  script[22] = 0x87;
+  return 23;
+}
+
+/* The review's change check: the descriptor is asked about the output a wallet says is change, at
+ * the chain and index its derivation path names. */
+static void test_matches_output(void) {
+  for (size_t i = 0; i < MULTISIG_DERIVE_COUNT; i++) {
+    const multisig_derive_t* row = &MULTISIG_DERIVE[i];
+    multisig_t d;
+    wallet_from_row(row, false, &d);
+
+    uint8_t script[64];
+    size_t len = scriptpubkey_for(row->addr, script, sizeof(script));
+    TEST_ASSERT_TRUE_MESSAGE(multisig_matches_output(&d, script, len, row->change, row->index),
+                             row->label);
+    TEST_ASSERT_FALSE_MESSAGE(multisig_matches_output(&d, script, len, row->change ^ 1u, row->index),
+                              row->label);
+    TEST_ASSERT_FALSE_MESSAGE(multisig_matches_output(&d, script, len, row->change, row->index + 1u),
+                              row->label);
+  }
+}
+
+/* Replacing one cosigner's xpub is the attack the check exists for: the output pays to another
+ * quorum at the same chain and index. The substitutes are real extended keys -- another row's --
+ * so nothing fails but the answer. */
+static void test_matches_output_refuses_a_different_quorum(void) {
+  const multisig_derive_t* row = &MULTISIG_DERIVE[0];
+  const multisig_derive_t* other = &MULTISIG_DERIVE[9];
+
+  uint8_t script[64];
+  size_t len = scriptpubkey_for(row->addr, script, sizeof(script));
+
+  for (uint8_t key = 0; key < row->n; key++) {
+    multisig_t swapped;
+    wallet_from_row(row, false, &swapped);
+    TEST_GIVEN(other->xpubs[key + 2], swapped.keys[key].xpub, MULTISIG_XPUB_LEN);
+    TEST_ASSERT_FALSE_MESSAGE(multisig_matches_output(&swapped, script, len, row->change, row->index),
+                              "one cosigner replaced");
+  }
+
+  /* The same wallet's keys under another format pay a different address. */
+  multisig_t d;
+  wallet_from_row(row, false, &d);
+  d.format = (d.format == MULTISIG_FORMAT_P2WSH) ? MULTISIG_FORMAT_P2SH : MULTISIG_FORMAT_P2WSH;
+  TEST_ASSERT_FALSE(multisig_matches_output(&d, script, len, row->change, row->index));
+}
+
+/* Outputs the check is not for: other script types, scripts with no address at all, and an empty
+ * one. None may be called change. */
+static void test_matches_output_refuses_other_scripts(void) {
+  const multisig_derive_t* row = &MULTISIG_DERIVE[0];
+  multisig_t d;
+  wallet_from_row(row, false, &d);
+
+  const uint8_t wpkh[] = { 0x00, 0x14, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22,
+                           0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22 };
+  TEST_ASSERT_FALSE(multisig_matches_output(&d, wpkh, sizeof(wpkh), row->change, row->index));
+
+  const uint8_t op_return[] = { 0x6a, 0x50 };
+  TEST_ASSERT_FALSE(multisig_matches_output(&d, op_return, sizeof(op_return), row->change, row->index));
+
+  TEST_ASSERT_FALSE(multisig_matches_output(&d, (const uint8_t*)"", 0, row->change, row->index));
+}
+
+/* A derivation record writes the master fingerprint as the four octets a setup file would, in the
+ * file's order, and the PSBT context packs what it filed into a uint32 in memory order; the
+ * descriptor is asked with the byte reversal of that word. */
+static void test_fingerprint_of_a_psbt_record(void) {
+  multisig_t d;
+  memset(&d, 0, sizeof(d));
+  d.key_count = 1;
+  d.keys[0].fingerprint[0] = 0x44;
+  d.keys[0].fingerprint[1] = 0x33;
+  d.keys[0].fingerprint[2] = 0x22;
+  d.keys[0].fingerprint[3] = 0x11;
+
+  const uint8_t record[MULTISIG_FP_LEN] = { 0x44, 0x33, 0x22, 0x11 };
+  uint32_t filed;
+  memcpy(&filed, record, sizeof(filed));
+
+  TEST_ASSERT_TRUE(multisig_has_fingerprint(&d, rev32(filed)));
+  TEST_ASSERT_FALSE(multisig_has_fingerprint(&d, filed));
+}
+
 int main(void) {
   UNITY_BEGIN();
   RUN_TEST(test_parse);
@@ -444,5 +555,9 @@ int main(void) {
   RUN_TEST(test_derive_refuses_a_hardened_step);
   RUN_TEST(test_derive_refuses_a_format_it_does_not_have);
   RUN_TEST(test_derive_refuses_an_uncompressed_key);
+  RUN_TEST(test_matches_output);
+  RUN_TEST(test_matches_output_refuses_a_different_quorum);
+  RUN_TEST(test_matches_output_refuses_other_scripts);
+  RUN_TEST(test_fingerprint_of_a_psbt_record);
   return UNITY_END();
 }

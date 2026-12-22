@@ -35,6 +35,15 @@ core_evt_t ui_qrscan_tx(ur_type_t* type, void* out) {
   return host_ui_answer_for("ui_qrscan_tx");
 }
 
+core_evt_t ui_qrscan_multisig(ur_type_t* type, void* out) {
+  (void)out;
+  if (type) {
+    *type = 0;
+  }
+  host_ui_record("ui_qrscan_multisig");
+  return host_ui_answer_for("ui_qrscan_multisig");
+}
+
 core_evt_t ui_display_eth_tx(const uint8_t* address, const txContent_t* tx) {
   (void)address;
   (void)tx;
@@ -88,6 +97,14 @@ core_evt_t ui_display_msg_qr(const char* title, const char* msg, const char* lab
   (void)label;
   host_ui_record("ui_display_msg_qr");
   return host_ui_answer_for("ui_display_msg_qr");
+}
+
+core_evt_t ui_display_paged_text(const char* title, const char* text, uint32_t len) {
+  (void)title;
+  (void)text;
+  (void)len;
+  host_ui_record("ui_display_paged_text");
+  return host_ui_answer_for("ui_display_paged_text");
 }
 
 core_evt_t ui_verify_address(ui_verify_match_fn_t match, void* ctx, uint32_t first_index,

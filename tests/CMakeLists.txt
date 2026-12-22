@@ -307,11 +307,13 @@ target_link_libraries(app_amount PUBLIC app_i18n app_crypto)
 # everything between is routing: which handler an instruction selects, what a refusal costs, how a reply
 # longer than the wire is paged. That is worth compiling rather than stubbing, and command.c is what
 # makes the framing concrete -- the two only mean anything together. core_btc.c and core_eth.c come along
-# because the table names them, and updater.c because an upgrade is a command like any other.
+# because the table names them, and updater.c because an upgrade is a command like any other. core_multisig.c
+# is there because core_btc.c asks the descriptor store whose change an output is.
 add_library(app_core STATIC
     ${SHELLOS_ROOT}/app/core/core.c
     ${SHELLOS_ROOT}/app/core/core_btc.c
     ${SHELLOS_ROOT}/app/core/core_eth.c
+    ${SHELLOS_ROOT}/app/core/core_multisig.c
     ${SHELLOS_ROOT}/app/core/updater.c
     ${SHELLOS_ROOT}/app/keycard/command.c
     ${SHELLOS_ROOT}/app/usb/usb.c

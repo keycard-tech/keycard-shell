@@ -9,6 +9,7 @@
 #include "crypto/bip32.h"
 #include "crypto/ecdsa.h"
 #include "crypto/memzero.h"
+#include "crypto/script.h"
 #include "crypto/secp256k1.h"
 #include "crypto/sha2.h"
 #include "crypto/util.h"
@@ -583,4 +584,20 @@ bool multisig_has_fingerprint(const multisig_t* d, uint32_t mfp) {
     if (memcmp(d->keys[i].fingerprint, fp, MULTISIG_FP_LEN) == 0) return true;
   }
   return false;
+}
+
+bool multisig_matches_output(const multisig_t* d, const uint8_t* script, size_t script_len,
+                             uint32_t change, uint32_t index) {
+  char derived[MAX_ADDR_LEN];
+  char shown[MAX_ADDR_LEN];
+
+  if (multisig_derive_address(d, change, index, derived) != ERR_OK) {
+    return false;
+  }
+
+  if (!script_output_to_address(script, (int) script_len, shown)) {
+    return false;
+  }
+
+  return bitcoin_address_eq(derived, shown);
 }

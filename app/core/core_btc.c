@@ -2,16 +2,20 @@
 #include "core.h"
 #include "mem.h"
 #include "bitcoin/bitcoin.h"
+#include "bitcoin/multisig.h"
 #include "bitcoin/psbt.h"
 #include "bitcoin/compactsize.h"
 #include "bitcoin/psbt_ctx.h"
 #include "bitcoin/sighash.h"
 #include "bitcoin/taproot.h"
+#include "core/core_btc_sig.h"
+#include "core/core_multisig.h"
+#include "crypto/memzero.h"
 #include "crypto/script.h"
 #include "crypto/sha2_soft.h"
 #include "crypto/util.h"
 #include "keycard/keycard_cmdset.h"
-#include "core/core_btc_sig.h"
+#include "storage/multisig_store.h"
 #include "ur/ur_encode.h"
 #include "util/tlv.h"
 
@@ -179,6 +183,90 @@ static bool core_btc_pubkey_matches_output(const uint8_t* pubkey, const psbt_txo
   return memcmp(tmp, &out->script[off], RIPEMD160_DIGEST_LENGTH) == 0;
 }
 
+#define MULTISIG_CHANGE_MAX_DESCRIPTORS 16
+
+/* The last two little endian elements of a BIP-174 derivation path are the chain and the index of
+ * the address; every cosigner's record for one address ends with the same pair. */
+static bool core_btc_path_tail(const uint8_t* path, uint32_t len, uint32_t* change, uint32_t* index) {
+  if ((len < 8) || ((len % 4) != 0)) {
+    return false;
+  }
+
+  path = &path[len - 8];
+  *change = (uint32_t) path[0] | ((uint32_t) path[1] << 8) | ((uint32_t) path[2] << 16) | ((uint32_t) path[3] << 24);
+  *index = (uint32_t) path[4] | ((uint32_t) path[5] << 8) | ((uint32_t) path[6] << 16) | ((uint32_t) path[7] << 24);
+  return true;
+}
+
+static bool core_btc_multisig_candidate(const btc_tx_ctx_t* tx_ctx, size_t i) {
+  const psbt_output_data_t* out = &tx_ctx->output_data[i];
+
+  if (out->change || (out->bip32_path == NULL)) {
+    return false;
+  }
+
+  return script_is_p2sh(tx_ctx->outputs[i].script, tx_ctx->outputs[i].script_len) ||
+         script_is_p2wsh(tx_ctx->outputs[i].script, tx_ctx->outputs[i].script_len);
+}
+
+/* Flag the outputs a registered descriptor derives, so the review calls them change. Nothing here
+ * refuses a transaction: an output no descriptor claims stays an ordinary payment on screen. */
+static app_err_t core_btc_multisig_change(btc_tx_ctx_t* tx_ctx) {
+  bool pending = false;
+  for (size_t i = 0; i < tx_ctx->output_count; i++) {
+    pending |= core_btc_multisig_candidate(tx_ctx, i);
+  }
+
+  if (!pending) {
+    return ERR_OK;
+  }
+
+  multisig_crypto_t m;
+  if (core_multisig_session_open(&m) != ERR_OK) {
+    return ERR_CRYPTO;
+  }
+
+  multisig_entry_t* entries[MULTISIG_CHANGE_MAX_DESCRIPTORS];
+  size_t count = multisig_store_list(&m, entries, MULTISIG_CHANGE_MAX_DESCRIPTORS);
+  if (count > MULTISIG_CHANGE_MAX_DESCRIPTORS) {
+    count = MULTISIG_CHANGE_MAX_DESCRIPTORS;
+  }
+
+  uint8_t ser[MULTISIG_SER_MAX];
+  for (size_t e = 0; e < count; e++) {
+    multisig_t d;
+    size_t ser_len;
+    if ((multisig_store_read(&m, entries[e], ser, sizeof(ser), &ser_len) != ERR_OK) ||
+        (multisig_deserialize(ser, ser_len, &d) != ERR_OK)) {
+      continue;
+    }
+
+    for (size_t i = 0; i < tx_ctx->output_count; i++) {
+      if (!core_btc_multisig_candidate(tx_ctx, i)) {
+        continue;
+      }
+
+      uint32_t change, index;
+      const psbt_output_data_t* out = &tx_ctx->output_data[i];
+      if (!core_btc_path_tail(out->bip32_path, out->bip32_path_len, &change, &index)) {
+        continue;
+      }
+
+      /* A derivation record carries the master fingerprint as the four octets a setup file wrote,
+       * in that order; the context packs them into a uint32 in memory order, so the descriptor's
+       * number is their byte reversal. */
+      if (multisig_has_fingerprint(&d, rev32(out->master_fingerprint)) &&
+          multisig_matches_output(&d, tx_ctx->outputs[i].script, tx_ctx->outputs[i].script_len, change, index)) {
+        tx_ctx->output_data[i].change = true;
+      }
+    }
+  }
+
+  memzero(ser, sizeof(ser));
+  multisig_crypto_wipe(&m);
+  return ERR_OK;
+}
+
 static app_err_t core_btc_validate(btc_tx_ctx_t* tx_ctx) {
   if (btc_psbt_validate_inputs(tx_ctx) != ERR_OK) {
     return ERR_DATA;
@@ -197,6 +285,11 @@ static app_err_t core_btc_validate(btc_tx_ctx_t* tx_ctx) {
 
       tx_ctx->output_data[i].change = core_btc_pubkey_matches_output(pub, &tx_ctx->outputs[i]);
     }
+  }
+
+  app_err_t err = core_btc_multisig_change(tx_ctx);
+  if (err != ERR_OK) {
+    return err;
   }
 
   return btc_psbt_any_can_sign(tx_ctx) ? ERR_OK : ERR_MISMATCH;
