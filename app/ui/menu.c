@@ -99,8 +99,14 @@ const menu_t menu_settings = {
 };
 
 const menu_t menu_extras = {
+#if defined(RAILGUN_RESEARCH_TEST) && !defined(BITCOIN_ONLY)
+  2, {
+    {MENU_OPENPGP, NULL},
+    {MENU_RAILGUN, NULL},
+#else
   1, {
     {MENU_OPENPGP, NULL},
+#endif
   }
 };
 

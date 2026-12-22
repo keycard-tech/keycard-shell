@@ -22,6 +22,9 @@ typedef enum {
 typedef struct {
   sc_version_t version;
   uint8_t open;
+#if defined(RAILGUN_RESEARCH_TEST)
+  uint8_t rg_wallet_eligible;
+#endif
   union {
     secure_channel_v1_t v1;
     secure_channel_v2_t v2;

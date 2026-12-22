@@ -136,6 +136,8 @@ set(APP_SOURCES
     app/keycard/command.c
     app/keycard/keycard.c
     app/keycard/keycard_cmdset.c
+    app/keycard/keycard_railgun_reference.c
+    app/crypto/railgun_reference/railgun_reference_signer.c
     app/keycard/pairing.c
     app/keycard/scv2_whitelist.c
     app/keycard/signature.c
@@ -415,3 +417,48 @@ message(STATUS "C Compiler: ${CMAKE_C_COMPILER}")
 message(STATUS "ASM Compiler: ${CMAKE_ASM_COMPILER}")
 message(STATUS "Output directory: ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
 message(STATUS "Linker script: ${LINKER_SCRIPT}")
+
+# Explicitly enabled local hardware research.
+# Never enabled for normal wallet firmware.
+option(RAILGUN_RESEARCH_TEST
+       "Enable RAILGUN research signing in Extras" ON)
+
+set(RAILGUN_RESEARCH_BINDING_DIR ""
+    CACHE PATH "Directory containing private research bindings")
+
+set(RAILGUN_RESEARCH_BUILD_ID "local"
+    CACHE STRING "Identifier for research firmware evidence")
+
+if(RAILGUN_RESEARCH_TEST)
+
+    string(LENGTH "${RAILGUN_RESEARCH_BUILD_ID}"
+           RG_BUILD_ID_LENGTH)
+
+    if(RG_BUILD_ID_LENGTH GREATER 40 OR
+       NOT RAILGUN_RESEARCH_BUILD_ID MATCHES "^[A-Za-z0-9._-]+$")
+        message(FATAL_ERROR "Invalid research build identifier")
+    endif()
+
+    target_compile_definitions(shellos.elf PRIVATE
+        RAILGUN_RESEARCH_BUILD_ID="${RAILGUN_RESEARCH_BUILD_ID}")
+    if(NOT EXISTS
+       "${RAILGUN_RESEARCH_BINDING_DIR}/research_hybrid_binding.h")
+        message(FATAL_ERROR
+            "RAILGUN hardware test requires research_hybrid_binding.h")
+    endif()
+
+    if(NOT EXISTS
+       "${RAILGUN_RESEARCH_BINDING_DIR}/research_normal_identity.h")
+        message(FATAL_ERROR
+            "RAILGUN hardware test requires research_normal_identity.h")
+    endif()
+
+    target_compile_definitions(shellos.elf PRIVATE
+        RAILGUN_RESEARCH_TEST=1)
+
+    target_include_directories(shellos.elf PRIVATE
+        "${RAILGUN_RESEARCH_BINDING_DIR}")
+
+    target_sources(shellos.elf PRIVATE
+        app/keycard/research_local/research_activation.c)
+endif()
